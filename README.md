@@ -6,6 +6,8 @@
 
 ## 克隆后启动
 
+使用含前端成品、后端 JAR 和桌面客户端的完整压缩包时，解压后可直接用 `start.bat` 或 `start-desktop.bat` 启动。启动后端需要 Java 17+，运行桌面端还需要 WebView2 Runtime。
+
 1. 在 Windows 上安装 Java 17+、Node.js 20.19+（20.x）或 22.12+（22.x 及以上）和 Maven 3.6+，把命令加入 PATH。首次构建需要联网下载依赖。
 2. 双击根目录的 **rebuild.bat**，生成 `frontend/dist` 和 `backend/target/eldercare.jar`。构建完成后双击 **start.bat**，在本机浏览器打开 [127.0.0.1:8080](http://127.0.0.1:8080/)。
 3. 如需桌面窗口，先按下方说明构建桌面端，再双击 **start-desktop.bat**。选择管理员或健康管家登录。
@@ -86,7 +88,7 @@ eldercare/
 
 主体保留指导书的 **Spring Boot + Vue 前后端分离**。为适配当前电脑，使用 **Java 17、Spring Boot 3.5、Vue 3、Vite、Spring JDBC**；指导书教程中的 Java 8、Spring Boot 2、Vue CLI 和 MyBatis-Plus 未照搬。业务功能与模块按指导书对应实现。
 
-默认使用 **H2 文件数据库**，便于直接演示，无需数据库安装；同时提供 `application-mysql.properties`，支持切换 MySQL。当前实际验收使用 H2，未连接外部 MySQL 验收。身份会话使用后端随机 Bearer token，密码 BCrypt 哈希；会话保存在内存，重启后需要重新登录。
+默认使用 **H2 文件数据库**。可通过 `application-mysql.properties` 切换 MySQL。已在隔离的 MySQL 8.0.43 测试库实测首次建表及入住、调床、护理、外出回院和退住等接口。正式切换时还需验证实际历史数据的迁移。系统使用随机 Bearer 令牌和 BCrypt 密码哈希。会话保存在内存，重启后需要重新登录。
 
 ## 数据保护与升级
 

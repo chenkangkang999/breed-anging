@@ -34,7 +34,7 @@ CREATE DATABASE eldercare CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 java -jar target/eldercare.jar --spring.profiles.active=mysql
 ```
 
-MySQL配置文件为`src/main/resources/application-mysql.properties`。应用负责自动建表与首次数据初始化；数据库字段见`schema.sql`，API见`API.md`。本次实际运行及集成测试验证的是默认H2模式；MySQL配置保留以便课程环境切换，未连接外部MySQL实例测试。
+MySQL 配置文件为 `src/main/resources/application-mysql.properties`。应用负责自动建表与首次初始化，字段见 `schema.sql`，接口见 `API.md`。自动化测试使用 H2。另在隔离的 MySQL 8.0.43 实例验证了首次建表、入住、调床、护理扣减、外出回院、退住和重复膳食校验。使用 `mysqldump` 将测试库备份后恢复到另一个测试库，并核对了客户、护理记录和审计记录的数量。
 
 ## 业务与权限
 
