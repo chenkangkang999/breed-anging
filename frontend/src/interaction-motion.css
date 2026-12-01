@@ -1,0 +1,150 @@
+:root {
+  --interaction-enter-ease: cubic-bezier(.16, 1, .3, 1);
+  --interaction-exit-ease: cubic-bezier(.4, 0, 1, 1);
+}
+
+:is(.nav-item, .tabs button, .quick-item, .icon-button, .primary, .secondary, .notification) {
+  transition:
+    transform 180ms var(--interaction-enter-ease),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+:is(.nav-item, .quick-item, .icon-button, .notification) svg {
+  transition: transform 220ms var(--interaction-enter-ease), color 180ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-item.active::after {
+    animation: selected-navigation 220ms var(--interaction-enter-ease) both;
+  }
+
+  :is(.nav-item, .quick-item, .icon-button, .notification):focus-visible svg {
+    transform: translateY(-1px);
+  }
+
+  :is(.nav-item, .tabs button, .quick-item, .icon-button, .primary, .secondary, .notification):not(:disabled):not([aria-disabled="true"]):active {
+    transform: scale(.98);
+    transition-duration: 85ms;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .nav-item:not(:disabled):hover svg {
+      transform: translateX(2px);
+    }
+
+    .quick-item:not(:disabled):hover .quick-icon,
+    .icon-button:not(:disabled):hover svg {
+      transform: translateY(-2px);
+    }
+
+    .notification:not(:disabled):hover > svg {
+      transform: rotate(-8deg);
+    }
+  }
+}
+
+/* Touch browsers can retain :hover after a tap. Keep lift feedback transient. */
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  :is(.primary, .quick-item):hover:not(:active) {
+    transform: none;
+  }
+}
+
+@keyframes selected-navigation {
+  from { opacity: .4; transform: scaleY(.5); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+
+.surface-dialog-enter-active {
+  transition: opacity 240ms var(--interaction-enter-ease);
+}
+
+.surface-dialog-leave-active {
+  transition: opacity 150ms var(--interaction-exit-ease);
+}
+
+.surface-dialog-leave-active,
+.surface-pop-leave-active {
+  pointer-events: none;
+}
+
+/* Leave the legacy mount animation in place for dialogs outside this transition. */
+.motion-dialog > .modal {
+  animation: none;
+}
+
+.surface-dialog-enter-active > .modal {
+  transition: transform 240ms var(--interaction-enter-ease);
+}
+
+.surface-dialog-leave-active > .modal {
+  transition: transform 150ms var(--interaction-exit-ease);
+}
+
+.surface-dialog-enter-from,
+.surface-dialog-leave-to,
+.surface-pop-enter-from,
+.surface-pop-leave-to,
+.surface-toast-enter-from,
+.surface-toast-leave-to {
+  opacity: 0;
+}
+
+.surface-dialog-enter-from > .modal {
+  transform: translateY(10px) scale(.985);
+}
+
+.surface-dialog-leave-to > .modal {
+  transform: translateY(5px) scale(.99);
+}
+
+.surface-pop-enter-active,
+.surface-toast-enter-active {
+  transition:
+    transform 220ms var(--interaction-enter-ease),
+    opacity 200ms var(--interaction-enter-ease);
+}
+
+.surface-pop-leave-active,
+.surface-toast-leave-active {
+  transition:
+    transform 140ms var(--interaction-exit-ease),
+    opacity 140ms var(--interaction-exit-ease);
+}
+
+.surface-pop-enter-active,
+.surface-pop-leave-active {
+  transform-origin: top right;
+}
+
+.surface-pop-enter-from,
+.surface-pop-leave-to {
+  transform: translateY(-6px) scale(.985);
+}
+
+.surface-toast-enter-from,
+.surface-toast-leave-to {
+  transform: translate(-50%, -8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.surface-dialog-enter-active, .surface-dialog-leave-active) > .modal,
+  :is(.surface-dialog-enter-active, .surface-dialog-leave-active, .surface-pop-enter-active, .surface-pop-leave-active, .surface-toast-enter-active, .surface-toast-leave-active) {
+    transition: none;
+  }
+
+  .surface-dialog-enter-from > .modal,
+  .surface-dialog-leave-to > .modal,
+  .surface-pop-enter-from,
+  .surface-pop-leave-to {
+    transform: none;
+  }
+
+  .surface-toast-enter-from,
+  .surface-toast-leave-to {
+    transform: translateX(-50%);
+  }
+}

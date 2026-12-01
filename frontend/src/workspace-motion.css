@@ -1,0 +1,19 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-scroll-arrival='pending']:not(:focus-within) {
+    opacity: 0;
+  }
+
+  [data-scroll-arrival='entering'] {
+    animation: workspace-scroll-in 420ms cubic-bezier(0.2, 0.72, 0.28, 1)
+      var(--arrival-delay, 0ms) backwards;
+  }
+
+  tr[data-scroll-arrival] {
+    --arrival-distance: 0px;
+  }
+}
+
+@keyframes workspace-scroll-in {
+  from { opacity: 0; translate: 0 var(--arrival-distance, 14px); }
+  to { opacity: 1; translate: 0 0; }
+}
