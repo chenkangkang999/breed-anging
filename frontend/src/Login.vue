@@ -1,19 +1,16 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Eye, EyeOff, LockKeyhole, ShieldCheck, Sprout, UserRound } from 'lucide-vue-next'
 
 const props = defineProps({ preparing: { type: Boolean, default: false } })
 const emit = defineEmits(['authenticated', 'login'])
-const accounts = {
-  ADMIN: { username: 'admin', password: 'Admin@123', label: '管理员' },
-  CARE: { username: 'care', password: 'Care@123', label: '健康管家' }
-}
+const roles = { ADMIN: '管理员', CARE: '健康管家' }
 
 let savedAccount = null
 try { savedAccount = JSON.parse(localStorage.getItem('eldercare-remembered-account') || 'null') } catch { /* Use the default account if the saved value is unavailable. */ }
 const role = ref(savedAccount?.role === 'CARE' ? 'CARE' : 'ADMIN')
-const username = ref(savedAccount?.username || accounts[role.value].username)
-const password = ref(accounts[role.value].password)
+const username = ref(savedAccount?.username || '')
+const password = ref('')
 const remember = ref(Boolean(savedAccount))
 const showPassword = ref(false)
 const loading = ref(false)
@@ -24,13 +21,48 @@ const progressComplete = ref(false)
 const reducedMotion = ref(false)
 const transitionPanel = ref(null)
 const greeting = ref('')
-const currentAccount = computed(() => accounts[role.value])
+const currentRole = computed(() => roles[role.value])
+let demoAccounts = {}
+let editedCredentials = false
+let demoRequestController
 let requestController
 let animationTimer
 let readyTimer
 let revealTimer
 let requestTimeout
 let authenticatedUser
+
+function fillDemoAccount() {
+  const account = demoAccounts[role.value]
+  if (!account?.username || !account?.password) return
+
+  username.value = savedAccount?.role === role.value && savedAccount.username
+    ? savedAccount.username
+    : account.username
+  password.value = username.value === account.username ? account.password : ''
+}
+
+function handleCredentialInput() {
+  editedCredentials = true
+  error.value = ''
+}
+
+onMounted(async () => {
+  demoRequestController = new AbortController()
+  try {
+    const response = await fetch('/api/auth/demo', {
+      cache: 'no-store',
+      signal: demoRequestController.signal,
+    })
+    if (!response.ok) return
+    const result = await response.json()
+    if (!result.enabled) return
+    demoAccounts = result.accounts || {}
+    if (!editedCredentials && !loading.value && !entering.value) fillDemoAccount()
+  } catch {
+    // An unavailable demo endpoint still allows clients to enter their credentials manually.
+  }
+})
 
 function revealWorkspace() {
   if (!entering.value || revealing.value || !progressComplete.value) return
@@ -57,8 +89,7 @@ watch(() => props.preparing, () => revealWorkspace())
 function selectRole(nextRole) {
   if (loading.value || entering.value) return
   role.value = nextRole
-  username.value = accounts[nextRole].username
-  password.value = accounts[nextRole].password
+  fillDemoAccount()
   showPassword.value = false
   error.value = ''
 }
@@ -95,7 +126,7 @@ async function login() {
         localStorage.removeItem('eldercare-remembered-account')
       }
     } catch { /* Remembering the account is optional; it must not prevent a successful login. */ }
-    greeting.value = data.user.nickname || currentAccount.value.label
+    greeting.value = data.user.nickname || currentRole.value
     authenticatedUser = data.user
     reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     progressComplete.value = false
@@ -125,6 +156,7 @@ onBeforeUnmount(() => {
   clearTimeout(readyTimer)
   clearTimeout(revealTimer)
   clearTimeout(requestTimeout)
+  demoRequestController?.abort()
   requestController?.abort()
 })
 </script>
@@ -154,7 +186,7 @@ onBeforeUnmount(() => {
 
       <div class="role-tabs" role="tablist" aria-label="登录身份">
         <button
-          v-for="(account, key) in accounts"
+          v-for="(label, key) in roles"
           :id="`role-${key}`"
           :key="key"
           type="button"
@@ -164,7 +196,7 @@ onBeforeUnmount(() => {
           :class="{ active: role === key }"
           :disabled="loading || entering"
           @click="selectRole(key)"
-        >{{ account.label }}</button>
+        >{{ label }}</button>
       </div>
 
       <form id="login-form" :aria-labelledby="`role-${role}`" @submit.prevent="login">
@@ -182,7 +214,7 @@ onBeforeUnmount(() => {
               :disabled="loading || entering"
               :aria-invalid="Boolean(error)"
               :aria-describedby="error ? 'login-error' : undefined"
-              @input="error = ''"
+              @input="handleCredentialInput"
             />
           </div>
         </label>
@@ -202,7 +234,7 @@ onBeforeUnmount(() => {
               :disabled="loading || entering"
               :aria-invalid="Boolean(error)"
               :aria-describedby="error ? 'login-error' : undefined"
-              @input="error = ''"
+              @input="handleCredentialInput"
             />
             <button
               class="eye"

@@ -154,3 +154,42 @@ CREATE TABLE IF NOT EXISTS ec_preferences (
   customer_id BIGINT
 );
 
+-- Additive bootstrap metadata. Database.initialize checks metadata before creating indexes.
+CREATE TABLE IF NOT EXISTS ec_schema_migrations (
+  version VARCHAR(64) PRIMARY KEY,
+  description VARCHAR(255),
+  status VARCHAR(32),
+  details VARCHAR(2000),
+  applied_at VARCHAR(64)
+);
+CREATE TABLE IF NOT EXISTS ec_integrity_locks (
+  resource_name VARCHAR(64) PRIMARY KEY
+);
+
+-- Fresh-schema index definitions. Existing databases are migrated by Database.java,
+-- which leaves legacy meal duplicates intact and records PENDING_REVIEW instead
+-- of executing the meal unique-index DDL until an explicit cleanup is completed.
+CREATE UNIQUE INDEX ec_username_idx ON ec_users(username);
+CREATE UNIQUE INDEX ec_service_idx ON ec_services(customer_id,item_id);
+CREATE UNIQUE INDEX ec_level_item_idx ON ec_level_items(level_id,item_id);
+CREATE UNIQUE INDEX ec_preference_idx ON ec_preferences(customer_id);
+CREATE UNIQUE INDEX ec_item_serial_idx ON ec_care_items(serial_number);
+CREATE INDEX ec_customer_caregiver_idx ON ec_customers(user_id,status);
+CREATE INDEX ec_history_bed_active_idx ON ec_bed_history(bed_id,active);
+CREATE INDEX ec_history_customer_active_idx ON ec_bed_history(customer_id,active);
+CREATE INDEX ec_care_customer_time_idx ON ec_care_records(customer_id,nursing_time);
+CREATE INDEX ec_care_time_idx ON ec_care_records(nursing_time);
+CREATE INDEX ec_outing_customer_audit_idx ON ec_outings(customer_id,audit_status);
+CREATE INDEX ec_checkout_customer_audit_idx ON ec_checkouts(customer_id,audit_status);
+CREATE UNIQUE INDEX ec_meal_slot_food_idx ON ec_meals(week_day,meal_type,food_id);
+
+-- MutationAudit creates the same table on startup, including for existing databases.
+CREATE TABLE IF NOT EXISTS ec_audit_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  occurred_at_utc VARCHAR(40) NOT NULL,
+  actor_id BIGINT NOT NULL,
+  actor_role VARCHAR(12) NOT NULL,
+  action VARCHAR(24) NOT NULL,
+  resource VARCHAR(36) NOT NULL
+);
+

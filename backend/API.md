@@ -1,11 +1,14 @@
 # 本地接口约定
 
-基址 `/api`，JSON，不包裹 data。除登录与 health 外带 `Authorization: Bearer <token>`。失败HTTP 400/401/403/404/409，返回 `{message}`。POST创建返回完整行；PUT更新返回完整行；DELETE返回`{message}`。ID与数量均数字，入住/到期/退住等日期`yyyy-MM-dd`；护理时间和外出/预计回院/实际回院时间`yyyy-MM-ddTHH:mm`（外出时间字段兼容旧版仅日期字符串，按当天00:00解析）。
+基址为 `/api`，响应为 JSON。登录、演示配置和健康检查可以直接访问，其余请求使用 `Authorization: Bearer <token>`。失败时返回 `{message}`。日期使用 `yyyy-MM-dd`，护理和外出等时间使用 `yyyy-MM-ddTHH:mm`。外出时间兼容旧版的纯日期，按当天 00:00 处理。
 
 - `GET /health`：`{status:"ok"}`。
 - `POST /auth/login {username,password}` → `{token,user}`。默认管理员 admin / Admin@123；管家 care / Care@123。
+- `GET /auth/demo` 返回 `enabled` 和可预填的演示账号。关闭演示模式后没有可预填账号。短时间内多次登录失败会返回 HTTP 429。
 - `POST /auth/logout` 销毁token；`GET /auth/me`当前用户。
 - `GET /state` → 下列全部集合。CARE的客户、床位使用记录、服务、护理记录、外出、退住、偏好数据只含本人服务对象。CARE返回users仅本人（角色限制前端菜单仍应实现）。
+- `GET /state?includeCareRecords=false` 省去 `careRecords` 数组，并返回 `todayCareRecordCount`。统计使用中国标准时间，遵循相同客户权限。
+- `GET /audit?limit=50` 供管理员查询操作时间、角色、操作者和操作类型。上限 100 条。审计与业务写入在同一事务中完成。
 
 | state key | 字段 |
 |---|---|
@@ -37,6 +40,7 @@
 - `POST /services/{id}/renew {nurseNumber,maturityTime}` 次数为本次新增次数。
 - `DELETE /services/{id}` 管理员移除服务。
 - `POST /care-records {customerId,itemId,serviceId?,nursingTime,nursingContent,nursingCount}` 管家给本人客户护理并扣减余量；管理员也可录入。serviceId可省略，按customerId+itemId寻找。
+- `GET /care-records?q=&customerId=&page=1&size=8` 返回 `{rows,total,page,size}`。不指定 `customerId` 时检索账号权限范围内的记录，关键词匹配列表显示字段。按记录编号倒序，单页最多 100 条。加 `export=true` 可读取当前筛选范围的全部记录。每行包含原始护理记录字段，并附客户名、项目名和可查看的护理人员名称。
 - `DELETE /care-records/{id}` 管理员删除记录（保留已消耗余量，避免删除历史导致额外可用额度）。
 - `POST /outings {customerId,outgoingReason,outgoingTime,expectedReturnTime,escorted,relation,escortedTel,remarks}` 提交外出申请。
 - `POST /checkouts {customerId,retreatTime,retreatType,retreatReason,remarks}` 提交退住申请。

@@ -1,7 +1,8 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { CalendarDays, Carrot, Check, Heart, Leaf, Moon, Plus, Search, Sunrise, Sun, Trash2, UtensilsCrossed, X } from 'lucide-vue-next'
 import vReveal from './revealOnScroll.js'
+import vDialogFocus from './dialogFocus.js'
 
 const props = defineProps({ state: { type: Object, default: () => ({}) }, isAdmin: Boolean })
 const emit = defineEmits(['refresh', 'message'])
@@ -67,6 +68,7 @@ function open(type, row = null, day = today, mealType = 1) {
   modal.value = { type, id: row?.id }
 }
 function close() { if (!busy.value) { modal.value = null; error.value = '' } }
+function closeDelete() { if (!busy.value) { confirmDelete.value = null; error.value = '' } }
 function remove(type, row) {
   if (!props.isAdmin) return
   const name = type === 'meal' ? `${row.weekDay}${mealTypes.find(t => t.id === Number(row.mealType))?.name || ''} · ${foodName(row)}` : type === 'food' ? row.foodName : `${customerName(row.customerId)}的饮食档案`
@@ -76,7 +78,10 @@ function remove(type, row) {
 const endpoint = type => ({ meal: '/meals', food: '/foods', preference: '/preferences' }[type])
 async function save() {
   if (busy.value || !modal.value) return
-  error.value = ''
+  if (error.value) {
+    error.value = ''
+    await nextTick()
+  }
   const { type, id } = modal.value
   const payload = { ...form }
   delete payload.id
@@ -133,7 +138,7 @@ function imageError(event) { event.target.style.display = 'none' }
 <template>
   <div class="meals-management">
     <div class="page-heading">
-      <div><h1>膳食管理</h1><p>用心搭配每一餐，让营养与关怀相伴。</p></div>
+      <div><h1 tabindex="-1" data-dialog-fallback>膳食管理</h1><p>用心搭配每一餐，让营养与关怀相伴。</p></div>
       <button v-if="isAdmin" class="primary" @click="open(tab === 'calendar' ? 'meal' : tab === 'foods' ? 'food' : 'preference')"><Plus :size="17" />{{ tab === 'calendar' ? '安排膳食' : tab === 'foods' ? '新增食品' : '新增饮食档案' }}</button>
     </div>
 
@@ -207,11 +212,11 @@ function imageError(event) { event.target.style.display = 'none' }
 
     <Teleport to="body">
       <Transition name="surface-dialog">
-      <div v-if="modal" class="modal-backdrop motion-dialog" @click.self="close" @keydown.esc="close">
-        <form class="modal meal-modal" @submit.prevent="save" role="dialog" aria-modal="true" :aria-label="modalTitle">
+      <div v-if="modal" class="modal-backdrop motion-dialog" @click.self="close">
+        <form v-dialog-focus="{ close, kind: modal.type, error: confirmDelete ? '' : error }" class="modal meal-modal" @submit.prevent="save" role="dialog" aria-modal="true" tabindex="-1" :aria-label="modalTitle" :aria-describedby="error && !confirmDelete ? 'meal-dialog-error' : undefined" :aria-hidden="confirmDelete ? true : undefined">
           <div class="modal-header"><h2>{{ modalTitle }}</h2><button type="button" class="meal-close" aria-label="关闭" :disabled="busy" @click="close"><X :size="21" /></button></div>
           <div class="modal-content">
-            <div v-if="error && !confirmDelete" class="modal-error" role="alert">{{ error }}</div>
+            <div v-if="error && !confirmDelete" id="meal-dialog-error" class="modal-error" role="alert" tabindex="-1" data-dialog-error>{{ error }}</div>
             <template v-if="modal.type === 'meal'">
               <p class="form-help">每个餐次可安排多道食品；食品名称与价格在食品库中统一维护。</p>
               <div class="form-grid">
@@ -246,11 +251,11 @@ function imageError(event) { event.target.style.display = 'none' }
       </div>
       </Transition>
       <Transition name="surface-dialog">
-      <div v-if="confirmDelete" class="modal-backdrop motion-dialog delete-overlay" @click.self="!busy && (confirmDelete = null)">
-        <div class="modal delete-modal" role="alertdialog" aria-modal="true" aria-label="确认删除">
-          <div class="modal-header"><h2>确认删除</h2><button class="meal-close" aria-label="关闭" :disabled="busy" @click="confirmDelete = null"><X :size="21" /></button></div>
-          <div class="modal-content"><div v-if="error" class="modal-error" role="alert">{{ error }}</div><p class="delete-question">确定删除「{{ confirmDelete.name }}」吗？</p><p class="delete-description">{{ confirmDelete.type === 'food' ? '已在食谱中使用的食品不可直接删除，请先移除相关膳食安排。' : '删除后将无法恢复，请确认后继续。' }}</p></div>
-          <div class="modal-footer"><button class="secondary" :disabled="busy" @click="confirmDelete = null">取消</button><button class="danger-primary" :disabled="busy" @click="doDelete">{{ busy ? '正在删除…' : '确认删除' }}</button></div>
+      <div v-if="confirmDelete" class="modal-backdrop motion-dialog delete-overlay" @click.self="closeDelete">
+        <div v-dialog-focus="{ close: closeDelete, error }" class="modal delete-modal" role="alertdialog" aria-modal="true" tabindex="-1" aria-label="确认删除" :aria-describedby="error ? 'meal-delete-error meal-delete-question' : 'meal-delete-question'">
+          <div class="modal-header"><h2>确认删除</h2><button class="meal-close" aria-label="关闭" :disabled="busy" @click="closeDelete"><X :size="21" /></button></div>
+          <div class="modal-content"><div v-if="error" id="meal-delete-error" class="modal-error" role="alert" tabindex="-1" data-dialog-error>{{ error }}</div><p id="meal-delete-question" class="delete-question">确定删除「{{ confirmDelete.name }}」吗？</p><p class="delete-description">{{ confirmDelete.type === 'food' ? '已在食谱中使用的食品不可直接删除，请先移除相关膳食安排。' : '删除后将无法恢复，请确认后继续。' }}</p></div>
+          <div class="modal-footer"><button class="secondary" data-dialog-initial :disabled="busy" @click="closeDelete">取消</button><button class="danger-primary" :disabled="busy" @click="doDelete">{{ busy ? '正在删除…' : '确认删除' }}</button></div>
         </div>
       </div>
       </Transition>
