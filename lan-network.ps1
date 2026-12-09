@@ -1,3 +1,5 @@
+# 局域网网络工具：探测私有网络 IPv4 地址、生成防火墙规则名、申请放行规则。
+# 返回唯一可用的私有网络 IPv4 地址（可指定 Address 过滤）
 function Get-EldercarePrivateNetwork([string]$Address) {
     $privateProfiles = @(Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private')
     if (!$privateProfiles.Count) {
@@ -18,6 +20,7 @@ function Get-EldercarePrivateNetwork([string]$Address) {
     return $addresses[0]
 }
 
+# 根据网卡、IP 与 Java 路径哈希生成稳定的防火墙规则名
 function Get-EldercareFirewallRuleName($Network, [string]$JavaPath) {
     $identity = "$($Network.InterfaceIndex)|$($Network.IPAddress)|$($JavaPath.ToUpperInvariant())"
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -27,6 +30,7 @@ function Get-EldercareFirewallRuleName($Network, [string]$JavaPath) {
     } finally { $sha.Dispose() }
 }
 
+# 以管理员权限（UAC）申请放行后端端口的防火墙规则
 function Enable-EldercareLanFirewall($Network, [string]$JavaPath) {
     $ruleName = Get-EldercareFirewallRuleName $Network $JavaPath
     $rule = Get-NetFirewallRule -Name $ruleName -PolicyStore ActiveStore -ErrorAction SilentlyContinue

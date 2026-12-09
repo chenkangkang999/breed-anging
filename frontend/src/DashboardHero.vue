@@ -1,5 +1,6 @@
 <script setup>
-import { HandHeart, Leaf, Sprout, Sun } from 'lucide-vue-next'
+// 工作台首页横幅：展示品牌标语与温馨的颐养庭院氛围
+import { HandHeart, Leaf, Sprout, Sun } from "lucide-vue-next";
 </script>
 
 <template>
@@ -12,7 +13,9 @@ import { HandHeart, Leaf, Sprout, Sun } from 'lucide-vue-next'
     <div class="hero-text">
       <div class="eyebrow">SLOW LIVING · THOUGHTFUL CARING</div>
       <h2>把日常，过成好时光</h2>
-      <p>一窗暖阳，一份安心，一路有人相伴。<br>让专业的照护，成为有温度的日常。</p>
+      <p>
+        一窗暖阳，一份安心，一路有人相伴。<br />让专业的照护，成为有温度的日常。
+      </p>
       <div class="hero-tags">
         <span><Sun :size="14" />向阳而居</span>
         <span><Sprout :size="14" />自然相伴</span>

@@ -1,3 +1,4 @@
+# 停止后端服务脚本：读取 server.pid 并结束对应 Java 进程，数据会保留。
 $ErrorActionPreference = 'Stop'
 $taskPidFile = Join-Path $PSScriptRoot 'runtime/server.pid'
 if (!(Test-Path -LiteralPath $taskPidFile)) { Write-Host 'No server started by start.bat was found.'; exit 0 }

@@ -1,3 +1,5 @@
+# 系统启动脚本：负责拉起后端 Spring Boot 服务，并打开浏览器 / 桌面客户端。
+# 用法：.\start.ps1 [-Client Browser|Desktop|None] [-Lan] [-LanAddress <IPv4>]
 param(
     [ValidateSet('Browser', 'Desktop', 'None')]
     [string]$Client = 'Browser',
@@ -12,6 +14,7 @@ $taskRuntime = Join-Path $PSScriptRoot 'runtime'
 $taskDesktop = Join-Path $PSScriptRoot 'desktop\bin\Eldercare.Desktop.exe'
 $taskUrl = 'http://127.0.0.1:8080'
 
+# 通过健康检查接口探测后端是否已就绪
 function Test-EldercareHealth([string]$Url) {
     try {
         $health = Invoke-RestMethod -Uri "$Url/api/health" -UseBasicParsing -TimeoutSec 2
@@ -19,6 +22,7 @@ function Test-EldercareHealth([string]$Url) {
     } catch { return $false }
 }
 
+# 轮询等待后端就绪，最多 35 秒
 function Wait-EldercareHealth($Process, [string]$Url) {
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     do {
@@ -29,6 +33,7 @@ function Wait-EldercareHealth($Process, [string]$Url) {
     throw "Startup timed out at $Url. See runtime/server.log."
 }
 
+# 互斥锁防止多个启动流程并发执行
 $taskLock = New-Object System.Threading.Mutex($false, 'Local\EldercareServer8080')
 $taskLockAcquired = $false
 try {
@@ -57,6 +62,7 @@ try {
         Wait-EldercareHealth $taskServer $taskUrl
     }
 
+    # 局域网模式：探测私有网络地址并配置防火墙
     if ($Lan) {
         . (Join-Path $PSScriptRoot 'lan-network.ps1')
         $taskNetwork = Get-EldercarePrivateNetwork $LanAddress
@@ -74,6 +80,7 @@ try {
         }
     }
 
+    # 若无在运行的后端，则启动 Java 进程
     if (!$taskServer) {
         if (!$taskJava) { $taskJava = (Get-Command java -ErrorAction SilentlyContinue).Source }
         if (!$taskJava) { throw 'Java 17 or newer is required. Install a JDK, then start again.' }
@@ -92,6 +99,7 @@ try {
         Write-Host "Eldercare running: $taskUrl" -ForegroundColor Green
     }
 
+    # 按客户端类型打开浏览器或桌面窗口
     switch ($Client) {
         'Browser' { Start-Process $taskUrl }
         'Desktop' { Start-Process -FilePath $taskDesktop -WorkingDirectory (Split-Path $taskDesktop) }
