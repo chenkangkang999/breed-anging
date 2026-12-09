@@ -83,6 +83,10 @@ export const table = computed(
 export const activeCustomers = computed(() =>
   state.value.customers.filter((c) => c.status !== "退住"),
 );
+/** 当前是否在「护理记录」页签（该页签使用服务端分页）。 */
+export const inCareRecords = computed(
+  () => section.value === "nursing" && tab.value === "careRecords",
+);
 /** 待审批申请数（外出 + 退住）。 */
 export const pendingCount = computed(
   () =>

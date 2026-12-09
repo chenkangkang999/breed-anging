@@ -11,6 +11,7 @@ import {
   Sunrise,
   Sun,
 } from "lucide-vue-next";
+import { api } from "./useApi";
 
 /** 一周七天的顺序（从周一开始）。 */
 export const days = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -124,21 +125,6 @@ export function useMeals(props, emit) {
   watch(pageCount, (value) => {
     if (page.value > value) page.value = value;
   });
-
-  /** 统一封装后端请求：自动携带 token，失败时抛出错误信息。 */
-  async function api(path, method, body) {
-    const response = await fetch(`/api${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionStorage.getItem("eldercare-token") || ""}`,
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || "操作未完成，请稍后重试");
-    return result;
-  }
 
   /** 打开新增 / 编辑弹窗，并按类型初始化表单。 */
   function open(type, row = null, day = today, mealType = 1) {

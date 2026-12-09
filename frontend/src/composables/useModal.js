@@ -1,24 +1,16 @@
 /**
- * 通用弹窗：表单初始化、字段校验、保存 / 删除等写操作的统一入口。
- * 弹窗内容由 config.js 的 forms 元数据驱动渲染，减少重复模板代码。
+ * 弹窗状态与入口：负责弹窗开关、表单状态、标题与字段装配。
+ *
+ * <p>「表单初始化 / 下拉选项 / 保存提交」的具体实现按业务功能拆在
+ * useModalActions.js 中，本文件只做状态管理和动作分发，不再承载业务细节。
  */
 import { computed, nextTick, ref, watch } from "vue";
-import { api, message, refresh } from "./useApi";
-import {
-  state,
-  activeCustomers,
-  modal,
-} from "./useAppState";
-import {
-  today,
-  localDateTime,
-  datePlus,
-  find,
-  itemName,
-  bedName,
-} from "./useLookup";
+import { message, refresh } from "./useApi";
+import { activeCustomers, modal } from "./useAppState";
+import { find } from "./useLookup";
 import { go } from "./useNavigation";
 import { forms, tables } from "../config";
+import { initForm, optionsFor, buildPayload, SAVE_ACTIONS } from "./useModalActions";
 
 /** 保存请求进行中。 */
 export const busy = ref(false);
@@ -61,77 +53,9 @@ export const modalTitle = computed(() => {
   );
 });
 
-/** 根据字段配置动态生成下拉 / 复选选项。 */
+/** 下拉 / 复选选项入口：按字段声明的数据源调用对应的生成函数。 */
 export function optionList(field) {
-  if (field.options)
-    return field.options.map((x) =>
-      typeof x === "object" ? x : { value: x, label: x },
-    );
-  const s = state.value;
-  if (field.source === "customerLevelBuy") {
-    const l = find(
-      "careLevels",
-      find("customers", form.value.customerId)?.levelId,
-    );
-    return l && l.levelStatus === "启用"
-      ? [{ value: l.id, label: l.levelName + " · 按级别购买" }]
-      : [];
-  }
-  if (field.source === "buyItems")
-    return s.careItems
-      .filter(
-        (i) =>
-          i.status === "启用" &&
-          (!form.value.levelId ||
-            find("careLevels", form.value.levelId)?.itemIds?.includes(i.id)),
-      )
-      .map((i) => ({
-        value: i.id,
-        label: `${i.nursingName}（¥${i.servicePrice}/次）`,
-      }));
-  return (
-    {
-      emptyBeds: s.beds
-        .filter((b) => b.status === "空闲")
-        .map((b) => ({
-          value: b.id,
-          label: `${String(b.floor).replace("F", "")}楼 · ${b.roomNo}房 ${b.bedNo}`,
-        })),
-      levels: s.careLevels
-        .filter((l) => l.levelStatus === "启用")
-        .map((l) => ({ value: l.id, label: l.levelName })),
-      caregivers: s.users
-        .filter((u) => u.role === "CARE")
-        .map((u) => ({ value: u.id, label: u.nickname })),
-      activeCustomers: activeCustomers.value.map((c) => ({
-        value: c.id,
-        label: `${c.customerName} · ${bedName(c.bedId)}`,
-      })),
-      activeItems: s.careItems
-        .filter(
-          (i) =>
-            i.status === "启用" ||
-            (modal.value?.kind === "careLevels" &&
-              form.value.itemIds?.includes(i.id)),
-        )
-        .map((i) => ({
-          value: i.id,
-          label: `${i.nursingName}（¥${i.servicePrice}/次）`,
-        })),
-      availableServices: s.services
-        .filter(
-          (s) =>
-            Number(s.customerId) === Number(form.value.customerId) &&
-            s.maturityTime >= today() &&
-            Number(s.nurseNumber) > 0 &&
-            find("careItems", s.itemId)?.status === "启用",
-        )
-        .map((s) => ({
-          value: s.id,
-          label: `${itemName(s.itemId)} · 剩余${s.nurseNumber}次`,
-        })),
-    }[field.source] || []
-  );
+  return optionsFor(field, form.value, modal.value?.kind);
 }
 
 // 选择客户后校验关联的服务 / 级别是否匹配，不匹配则清空。
@@ -162,46 +86,12 @@ watch(
   },
 );
 
-/** 打开弹窗，并按表单配置初始化默认值。 */
+/** 打开弹窗，并按业务功能初始化表单默认值。 */
 export function open(kind, row = null, extra = {}) {
   modalError.value = "";
   busy.value = false;
   modal.value = { kind, row, ...extra };
-  const data = {};
-  for (const field of forms[kind] || []) {
-    data[field.key] = field.default ?? (field.type === "checkboxes" ? [] : "");
-    if (field.type === "date" && field.key !== "birthday")
-      data[field.key] = today();
-    if (field.type === "datetime-local") data[field.key] = localDateTime();
-  }
-  if (["customers", "buy", "renew"].includes(kind))
-    data.expirationDate = data.maturityTime = datePlus();
-  if (kind === "users" && row) {
-    data.password = "";
-  }
-  if (
-    row &&
-    ["customers", "careItems", "careLevels", "users", "bedHistory"].includes(
-      kind,
-    )
-  )
-    Object.assign(data, JSON.parse(JSON.stringify(row)));
-  if (kind === "users") data.password = "";
-  if (kind === "assign") data.caregiverId = row?.userId || "";
-  if (kind === "customerLevel") data.levelId = row?.levelId || "";
-  if (kind === "renew") {
-    const renewed = new Date(
-      (row.maturityTime > today() ? row.maturityTime : today()) + "T12:00:00",
-    );
-    renewed.setFullYear(renewed.getFullYear() + 1);
-    data.maturityTime = renewed.toLocaleDateString("en-CA");
-  }
-  if (kind === "transfer") data.bedId = "";
-  if (["record", "buy"].includes(kind) && row)
-    data.customerId = row.customerId || row.id;
-  if (kind === "buy" && row) data.levelId = row.levelId || "";
-  if (kind === "record" && extra.service) data.serviceId = extra.service.id;
-  form.value = data;
+  form.value = initForm(kind, row, extra);
 }
 
 /** 关闭弹窗（保存中不允许关闭）。 */
@@ -209,7 +99,7 @@ export function closeModal() {
   if (!busy.value) modal.value = null;
 }
 
-/** 保存弹窗数据：校验必填、类型转换后调用对应接口。 */
+/** 保存弹窗数据：整理表单后调用对应业务功能的提交函数。 */
 export async function save() {
   if (busy.value) return;
   busy.value = true;
@@ -219,62 +109,10 @@ export async function save() {
   }
   try {
     const { kind, row, collection } = modal.value;
-    const data = { ...form.value };
-    for (const f of modalFields.value) {
-      if (
-        f.required &&
-        ((!data[f.key] && data[f.key] !== 0 && data[f.key] !== false) ||
-          (Array.isArray(data[f.key]) && !data[f.key].length)) &&
-        !(kind === "users" && row && f.key === "password")
-      )
-        throw new Error(`请填写${f.label}`);
-    }
-    for (const key of [
-      "customerId",
-      "bedId",
-      "levelId",
-      "userId",
-      "caregiverId",
-      "serviceId",
-      "customerAge",
-      "height",
-      "weight",
-      "servicePrice",
-      "executionTimes",
-      "nurseNumber",
-      "nursingCount",
-    ])
-      if (key in data) data[key] = data[key] === "" ? null : Number(data[key]);
-    if (kind === "users" && row && !data.password) delete data.password;
-    if (kind === "record") {
-      const service = find("services", data.serviceId);
-      if (!service) throw new Error("请选择有效的护理服务");
-      data.itemId = service.itemId;
-    }
-    if (kind === "delete") {
-      await api(`/${collection}/${row.id}`, "DELETE");
-    } else if (kind === "transfer")
-      await api(`/customers/${row.id}/transfer`, "POST", data);
-    else if (kind === "assign")
-      await api(`/customers/${row.id}/assign`, "POST", data);
-    else if (kind === "customerLevel")
-      await api(`/customers/${row.id}/level`, "POST", data);
-    else if (kind === "buy") await api("/services/batch", "POST", data);
-    else if (kind === "renew")
-      await api(`/services/${row.id}/renew`, "POST", data);
-    else if (kind === "record") await api("/care-records", "POST", data);
-    else if (kind === "approval")
-      await api(`/${collection}/${row.id}/approve`, "POST", data);
-    else if (kind === "return")
-      await api(`/outings/${row.id}/return`, "POST", data);
-    else {
-      const endpoint = tables[kind]?.api || kind;
-      await api(
-        `/${endpoint}${row ? `/${row.id}` : ""}`,
-        row ? "PUT" : "POST",
-        data,
-      );
-    }
+    const data = buildPayload(kind, row, { ...form.value }, modalFields.value);
+    const action = SAVE_ACTIONS[kind];
+    if (!action) throw new Error("未知的弹窗类型");
+    await action(row, data, collection);
     modal.value = null;
     await refresh();
     message("操作成功，数据已保存");
