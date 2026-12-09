@@ -51,6 +51,7 @@ public class PayService {
 
     /** 发起缴费：校验金额、创建订单并生成支付宝收银台表单。 */
     public Map<String, Object> create(Map<String, Object> actor, Map<String, Object> data) {
+        AccountService.adminOnly(actor);
         checkConfigured();
         String subject = text(data.get("subject"));
         if (subject.isBlank()) throw new ApiException(400, "请填写缴费项目");
@@ -127,11 +128,13 @@ public class PayService {
 
     /** 当前用户的缴费订单列表。 */
     public List<Map<String, Object>> list(Map<String, Object> actor) {
+        AccountService.adminOnly(actor);
         return orders.byUser(number(actor.get("id")));
     }
 
     /** 关闭未支付的订单（同步通知支付宝关单，失败不阻塞本地关闭）。 */
     public void close(Map<String, Object> actor, String orderNo) {
+        AccountService.adminOnly(actor);
         Map<String, Object> order = orders.byOrderNo(orderNo);
         if (order == null) throw new ApiException(404, "订单不存在");
         if (!"CREATED".equals(order.get("status")))

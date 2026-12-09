@@ -26,7 +26,7 @@ export const navigation = [
   { id: "nursing", name: "护理管理", icon: HeartPulse },
   { id: "steward", name: "健康管家", icon: HandHeart },
   { id: "meals", name: "膳食管理", icon: Utensils, admin: true },
-  { id: "pay", name: "在线缴费", icon: Wallet, sub: "支付宝沙箱支付" },
+  { id: "pay", name: "在线缴费", icon: Wallet, sub: "支付宝沙箱支付", admin: true },
   { id: "users", name: "用户管理", icon: ShieldCheck, admin: true },
 ];
 
