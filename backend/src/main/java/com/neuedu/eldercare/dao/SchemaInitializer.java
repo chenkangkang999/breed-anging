@@ -74,10 +74,16 @@ public class SchemaInitializer {
         table("foods", "foodName foodType foodImg", "isHalal", "price");
         table("meals", "weekDay taste", "foodId mealType", "");
         table("preferences", "preferences attention remark", "customerId", "");
+        table(
+                "pay_orders",
+                "orderNo subject status tradeNo createdAt paidAt",
+                "userId",
+                "amount");
         uniqueIndex("ec_username_idx", "users", "username");
         uniqueIndex("ec_service_idx", "services", "customer_id,item_id");
         uniqueIndex("ec_level_item_idx", "level_items", "level_id,item_id");
         uniqueIndex("ec_preference_idx", "preferences", "customer_id");
+        uniqueIndex("ec_pay_order_no_idx", "pay_orders", "order_no");
         uniqueIndex("ec_item_serial_idx", "care_items", "serial_number");
     }
 

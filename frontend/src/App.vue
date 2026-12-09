@@ -17,6 +17,7 @@ import Meals from "./Meals.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppTopbar from "./components/AppTopbar.vue";
 import DashboardView from "./components/DashboardView.vue";
+import PayView from "./components/PayView.vue";
 import RecordsView from "./components/RecordsView.vue";
 import ModalHost from "./components/ModalHost.vue";
 import { useAppState } from "./composables/useAppState";
@@ -78,7 +79,7 @@ onUnmounted(() => {
       <AppTopbar />
       <main class="workspace">
         <div :key="section">
-          <div v-if="section !== 'meals'" class="page-heading">
+          <div v-if="section !== 'meals' && section !== 'pay'" class="page-heading">
             <div>
               <h1 tabindex="-1" data-dialog-fallback>
                 {{
@@ -131,6 +132,8 @@ onUnmounted(() => {
             @refresh="refresh"
             @message="message"
           />
+          <!-- 在线缴费（支付宝沙箱支付）独立模块 -->
+          <PayView v-else-if="section === 'pay'" />
           <!-- 通用业务列表模块（客户 / 床位 / 护理 / 管家 / 用户等） -->
           <RecordsView v-else />
         </div>
