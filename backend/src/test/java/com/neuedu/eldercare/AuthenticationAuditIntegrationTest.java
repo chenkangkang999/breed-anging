@@ -1,8 +1,10 @@
 package com.neuedu.eldercare;
 
-import static com.neuedu.eldercare.Database.map;
+import static com.neuedu.eldercare.dao.Database.map;
 
 import static org.junit.jupiter.api.Assertions.*;
+
+import com.neuedu.eldercare.dao.Database;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

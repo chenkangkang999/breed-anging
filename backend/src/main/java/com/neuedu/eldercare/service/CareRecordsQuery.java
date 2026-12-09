@@ -1,7 +1,9 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
 
-import static com.neuedu.eldercare.Database.map;
-import static com.neuedu.eldercare.Database.number;
+import static com.neuedu.eldercare.dao.Database.map;
+import static com.neuedu.eldercare.dao.Database.number;
+
+import com.neuedu.eldercare.ApiException;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -22,7 +24,7 @@ import java.util.Map;
  * 也能显示占位文本（"已归档客户"等），避免历史记录因关联数据缺失而无法展示。
  */
 @Component
-class CareRecordsQuery {
+public class CareRecordsQuery {
 
     /** 查询字段：基础列 + 关联显示列（客户名、项目名、管家名）。 */
     private static final String SELECT =
@@ -55,7 +57,7 @@ class CareRecordsQuery {
 
     private final JdbcTemplate jdbc;
 
-    CareRecordsQuery(JdbcTemplate jdbc) {
+    public CareRecordsQuery(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 

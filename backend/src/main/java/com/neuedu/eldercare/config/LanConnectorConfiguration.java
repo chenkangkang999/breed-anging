@@ -1,4 +1,4 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.config;
 
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.http11.Http11NioProtocol;
@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * 绑定到指定局域网 IPv4 地址的额外 Tomcat 连接器。
  */
 @Configuration(proxyBeanMethods = false)
-class LanConnectorConfiguration {
+public class LanConnectorConfiguration {
 
     /** IPv4 单个八位组的正则片段（0~255）。 */
     private static final String OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
@@ -34,7 +34,7 @@ class LanConnectorConfiguration {
      * @param lanAddress 局域网地址配置，来自 {@code eldercare.lan-address}，默认空（不开放局域网）
      */
     @Bean
-    WebServerFactoryCustomizer<TomcatServletWebServerFactory> lanConnector(
+    public WebServerFactoryCustomizer<TomcatServletWebServerFactory> lanConnector(
             @Value("${eldercare.lan-address:}") String lanAddress) {
         return factory -> {
             // 未配置局域网地址时保持默认行为，不开放额外连接器

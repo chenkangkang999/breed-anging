@@ -1,8 +1,13 @@
 package com.neuedu.eldercare;
 
-import static com.neuedu.eldercare.Database.*;
+import static com.neuedu.eldercare.dao.Database.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+
+import com.neuedu.eldercare.dao.Database;
+import com.neuedu.eldercare.dao.DemoDataSeeder;
+import com.neuedu.eldercare.dao.SchemaInitializer;
+import com.neuedu.eldercare.service.*;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +16,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
@@ -35,6 +41,12 @@ class DataIntegrityIntegrationTest {
                 new TransactionTemplate(new DataSourceTransactionManager(source)));
     }
 
+    /** 用指定数据源构建表结构初始化器（模拟应用启动时建表与写种子数据）。 */
+    SchemaInitializer initializer(Database instance) {
+        return new SchemaInitializer(
+                instance, new DemoDataSeeder(instance, new BCryptPasswordEncoder()));
+    }
+
     @BeforeEach
     void setup() {
         db =
@@ -42,7 +54,7 @@ class DataIntegrityIntegrationTest {
                         "jdbc:h2:mem:integrity_"
                                 + UUID.randomUUID()
                                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000");
-        db.initialize();
+        initializer(db).initialize();
         admin = db.get("users", 1);
         caregiver = db.get("users", 2);
     }
@@ -51,7 +63,7 @@ class DataIntegrityIntegrationTest {
         var second =
                 new Database(db.jdbc, db.transactions) {
                     @Override
-                    void claimBed(long id) {
+                    public void claimBed(long id) {
                         if (claimBarrier != null) await(claimBarrier);
                         super.claimBed(id);
                     }
@@ -60,9 +72,9 @@ class DataIntegrityIntegrationTest {
         return second;
     }
 
-    // 用指定数据源构建一套独立的业务服务，模拟另一个应用实例
-    ResourceService resources(Database instance) {
-        return new ResourceService(instance, new AccountService(instance), new CustomerService(instance));
+    // 用指定数据源构建膳食服务，模拟另一个应用实例
+    MealService meals(Database instance) {
+        return new MealService(instance);
     }
 
     CustomerService customers(Database instance) {
@@ -152,13 +164,13 @@ class DataIntegrityIntegrationTest {
     @Test
     void twoAdmissionsToOneBedHaveOneWinnerAtDatabaseBoundary() throws Exception {
         var rendezvous = new CyclicBarrier(2);
-        var a = resources(independentInstance(rendezvous));
-        var b = resources(independentInstance(rendezvous));
+        var a = customers(independentInstance(rendezvous));
+        var b = customers(independentInstance(rendezvous));
         // 两个请求都要先通过各自的读取校验，再在条件更新 SQL 上竞争
         oneSuccess(
                 race(
-                        () -> a.create(admin, "customers", applicant("320102195105158881", 13)),
-                        () -> b.create(admin, "customers", applicant("320102195105158882", 13))));
+                        () -> a.create(admin, applicant("320102195105158881", 13)),
+                        () -> b.create(admin, applicant("320102195105158882", 13))));
         assertEquals(1, count("SELECT COUNT(*) FROM ec_customers WHERE bed_id=13 AND status='在住'"));
         assertEquals(1, count("SELECT COUNT(*) FROM ec_bed_history WHERE bed_id=13 AND active=1"));
         assertEquals("有人", db.get("beds", 13).get("status"));
@@ -332,7 +344,7 @@ class DataIntegrityIntegrationTest {
     /** 膳食唯一性约束覆盖新增、修改与并发实例。 */
     @Test
     void scheduleUniquenessCoversCreateUpdateAndConcurrentInstances() throws Exception {
-        var service = resources(db);
+        var service = meals(db);
         var existing = db.all("meals").get(0);
         Map<String, Object> same =
                 map(
@@ -346,12 +358,12 @@ class DataIntegrityIntegrationTest {
                         "不同口味也不是新条目");
         assertEquals(
                 409,
-                assertThrows(ApiException.class, () -> service.create(admin, "meals", same))
+                assertThrows(ApiException.class, () -> service.createMeal(admin, same))
                         .status);
         long other = number(db.all("meals").get(1).get("id"));
         assertEquals(
                 409,
-                assertThrows(ApiException.class, () -> service.update(admin, "meals", other, same))
+                assertThrows(ApiException.class, () -> service.updateMeal(admin, other, same))
                         .status);
         long food =
                 number(
@@ -369,12 +381,12 @@ class DataIntegrityIntegrationTest {
                                 .get("id"));
         Map<String, Object> newSlot =
                 map("weekDay", "周日", "mealType", 3, "foodId", food, "taste", "清淡");
-        var a = resources(independentInstance(null));
-        var b = resources(independentInstance(null));
+        var a = meals(independentInstance(null));
+        var b = meals(independentInstance(null));
         oneSuccess(
                 race(
-                        () -> a.create(admin, "meals", newSlot),
-                        () -> b.create(admin, "meals", newSlot)));
+                        () -> a.createMeal(admin, newSlot),
+                        () -> b.createMeal(admin, newSlot)));
         assertEquals(
                 1,
                 count(
@@ -392,7 +404,7 @@ class DataIntegrityIntegrationTest {
                         + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
         Database legacy = database(url);
         try {
-            legacy.initialize();
+            initializer(legacy).initialize();
             var original = legacy.all("meals").get(0);
             legacy.jdbc.execute("DROP INDEX ec_meal_slot_food_idx");
             legacy.jdbc.execute("DROP TABLE ec_schema_migrations");
@@ -405,7 +417,7 @@ class DataIntegrityIntegrationTest {
             long before = legacy.jdbc.queryForObject("SELECT COUNT(*) FROM ec_meals", Long.class);
             legacy.jdbc.execute("SHUTDOWN");
             Database migrated = database(url);
-            migrated.initialize();
+            initializer(migrated).initialize();
             assertEquals(
                     before,
                     migrated.jdbc.queryForObject("SELECT COUNT(*) FROM ec_meals", Long.class));
@@ -417,20 +429,20 @@ class DataIntegrityIntegrationTest {
                             String.class));
             assertThrows(
                     ApiException.class,
-                    () -> resources(migrated).create(admin, "meals", original));
+                    () -> meals(migrated).createMeal(admin, original));
             // An explicit user removal, not startup cleanup, makes the next migration retry
             // eligible.
             long duplicate =
                     migrated.jdbc.queryForObject("SELECT MAX(id) FROM ec_meals", Long.class);
-            resources(migrated).delete(admin, "meals", duplicate);
-            migrated.migrateIntegrity();
+            meals(migrated).deleteMeal(admin, duplicate);
+            initializer(migrated).migrateIntegrity();
             assertEquals(
                     "APPLIED",
                     migrated.jdbc.queryForObject(
                             "SELECT status FROM ec_schema_migrations WHERE"
                                 + " version='002_unique_meal_schedule'",
                             String.class));
-            migrated.initialize(); // Normal restart remains idempotent.
+            initializer(migrated).initialize(); // Normal restart remains idempotent.
             assertEquals(
                     before - 1,
                     migrated.jdbc.queryForObject("SELECT COUNT(*) FROM ec_meals", Long.class));
@@ -450,13 +462,15 @@ class DataIntegrityIntegrationTest {
         production.demoEnabled = false;
         production.bootstrapUsername = "centre_admin";
         production.bootstrapPassword = "A-long-private-password-2026";
-        production.initialize();
+        initializer(production).initialize();
         assertEquals(1, production.all("users").size());
         var admin = production.all("users").get(0);
         assertEquals("centre_admin", admin.get("username"));
         assertTrue(
-                production.passwords.matches(
-                        production.bootstrapPassword, text(admin.get("passwordHash"))));
+                new BCryptPasswordEncoder()
+                        .matches(
+                                production.bootstrapPassword,
+                                text(admin.get("passwordHash"))));
         assertEquals(24, production.all("beds").size());
         assertTrue(production.all("beds").stream().allMatch(b -> "空闲".equals(b.get("status"))));
         for (String table :
@@ -470,7 +484,7 @@ class DataIntegrityIntegrationTest {
                         "foods")) assertTrue(production.all(table).isEmpty(), table);
         production.bootstrapUsername = "";
         production.bootstrapPassword = "";
-        production.initialize();
+        initializer(production).initialize();
         assertEquals(1, production.all("users").size(), "重启不应覆盖既有管理员或重新要求引导凭据");
     }
 
@@ -484,13 +498,17 @@ class DataIntegrityIntegrationTest {
                                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         production.demoEnabled = false;
         assertTrue(
-                assertThrows(IllegalStateException.class, production::initialize)
+                assertThrows(
+                                IllegalStateException.class,
+                                () -> initializer(production).initialize())
                         .getMessage()
                         .contains("ELDERCARE_ADMIN_USERNAME"));
         production.bootstrapUsername = "centre_admin";
         production.bootstrapPassword = "密".repeat(25);
         assertTrue(
-                assertThrows(IllegalStateException.class, production::initialize)
+                assertThrows(
+                                IllegalStateException.class,
+                                () -> initializer(production).initialize())
                         .getMessage()
                         .contains("ELDERCARE_ADMIN_PASSWORD"));
         assertTrue(production.all("users").isEmpty());

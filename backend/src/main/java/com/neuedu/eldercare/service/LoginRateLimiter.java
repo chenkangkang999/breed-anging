@@ -1,4 +1,6 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
+
+import com.neuedu.eldercare.ApiException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,7 +20,7 @@ import java.util.function.Supplier;
  * BCrypt 校验较重，因此在校验期间不持有锁，只用计数做预占。
  */
 @Component
-class LoginRateLimiter {
+public class LoginRateLimiter {
 
     /** 窗口内允许的最大失败次数，默认 8。 */
     private final int maxFailures;
@@ -36,14 +38,14 @@ class LoginRateLimiter {
     private final Map<String, Window> attempts = new HashMap<>();
 
     @Autowired
-    LoginRateLimiter(
+    public LoginRateLimiter(
             @Value("${eldercare.auth.login.max-failures:8}") int maxFailures,
             @Value("${eldercare.auth.login.window-seconds:900}") int windowSeconds,
             @Value("${eldercare.auth.login.max-addresses:4096}") int maxAddresses) {
         this(maxFailures, windowSeconds, maxAddresses, Clock.systemUTC());
     }
 
-    LoginRateLimiter(int maxFailures, int windowSeconds, int maxAddresses, Clock clock) {
+    public LoginRateLimiter(int maxFailures, int windowSeconds, int maxAddresses, Clock clock) {
         if (maxFailures < 1 || windowSeconds < 1 || maxAddresses < 1) {
             throw new IllegalArgumentException("Login rate-limit settings must be positive.");
         }
@@ -61,7 +63,7 @@ class LoginRateLimiter {
      * @param <T>     校验返回值类型
      * @return 校验结果
      */
-    <T> T authenticate(String address, Supplier<T> verify) {
+    public <T> T authenticate(String address, Supplier<T> verify) {
         Window window = reserve(address);
         boolean failed = false;
         try {

@@ -1,4 +1,9 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
+
+import static com.neuedu.eldercare.dao.Database.map;
+import static com.neuedu.eldercare.dao.Database.number;
+
+import com.neuedu.eldercare.dao.Database;
 
 import jakarta.annotation.PostConstruct;
 
@@ -17,17 +22,17 @@ import java.util.function.Supplier;
  * 从而确保审计记录与实际数据变更一致，便于追溯操作者与操作内容。
  */
 @Component
-class MutationAudit {
+public class MutationAudit {
 
     /** 审计查询默认返回条数。 */
-    static final int DEFAULT_LIMIT = 50;
+    public static final int DEFAULT_LIMIT = 50;
 
     /** 审计查询单次最大返回条数。 */
     private static final int MAX_LIMIT = 100;
 
     private final Database db;
 
-    MutationAudit(Database db) {
+    public MutationAudit(Database db) {
         this.db = db;
     }
 
@@ -56,7 +61,7 @@ class MutationAudit {
      * @param operation    实际业务逻辑，接收操作者并返回结果
      * @return 业务操作的结果
      */
-    Object write(
+    public Object write(
             Supplier<Map<String, Object>> authenticate,
             String action,
             String resource,
@@ -72,7 +77,7 @@ INSERT INTO ec_audit_events (occurred_at_utc, actor_id, actor_role, action, reso
 VALUES (?, ?, ?, ?, ?)
 """,
                             Instant.now().toString(),
-                            Database.number(actor.get("id")),
+                            number(actor.get("id")),
                             actor.get("role"),
                             action,
                             resource);
@@ -86,7 +91,7 @@ VALUES (?, ?, ?, ?, ?)
      * @param actor 当前操作者
      * @param limit 返回条数，范围 1~100
      */
-    List<Map<String, Object>> recent(Map<String, Object> actor, int limit) {
+    public List<Map<String, Object>> recent(Map<String, Object> actor, int limit) {
         AccountService.adminOnly(actor);
         Validations.require(limit >= 1 && limit <= MAX_LIMIT, "审计查询条数应在 1 至 100 之间");
         return db.jdbc.query(
@@ -94,8 +99,8 @@ VALUES (?, ?, ?, ?, ?)
                 SELECT id, occurred_at_utc, actor_id, actor_role, action, resource
                 FROM ec_audit_events ORDER BY id DESC LIMIT ?
                 """,
-                (row, number) ->
-                        Database.map(
+                (row, n) ->
+                        map(
                                 "id",
                                 row.getLong("id"),
                                 "occurredAt",

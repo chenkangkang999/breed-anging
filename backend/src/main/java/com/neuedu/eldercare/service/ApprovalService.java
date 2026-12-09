@@ -1,7 +1,13 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
 
-import static com.neuedu.eldercare.Database.*;
-import static com.neuedu.eldercare.Validations.*;
+import static com.neuedu.eldercare.dao.Database.*;
+import static com.neuedu.eldercare.service.Validations.*;
+
+import com.neuedu.eldercare.ApiException;
+import com.neuedu.eldercare.dao.ApplicationDao;
+import com.neuedu.eldercare.dao.BedDao;
+import com.neuedu.eldercare.dao.CustomerDao;
+import com.neuedu.eldercare.dao.Database;
 
 import org.springframework.stereotype.Service;
 
@@ -17,12 +23,18 @@ import java.util.*;
 @Service
 public class ApprovalService {
 
-    final Database db;
+    private final Database db;
     private final CustomerService customers;
+    private final ApplicationDao applications;
+    private final BedDao beds;
+    private final CustomerDao customerDao;
 
-    ApprovalService(Database db, CustomerService customers) {
+    public ApprovalService(Database db, CustomerService customers) {
         this.db = db;
         this.customers = customers;
+        this.applications = new ApplicationDao(db);
+        this.beds = new BedDao(db);
+        this.customerDao = new CustomerDao(db);
     }
 
     /** 把退住类型编码转换为中文描述。 */
@@ -44,7 +56,7 @@ public class ApprovalService {
                     var c = customers.activeCustomer(user, customer);
                     require("在住".equals(c.get("status")), "仅在住客户可提交申请");
                     require(
-                            db.findBy(type, "customerId", customer).stream()
+                            applications.byCustomer(type, customer).stream()
                                     .noneMatch(r -> number(r.get("auditStatus")) == 0),
                             "客户已有待审批申请");
                     if (type.equals("outings")) {
@@ -62,7 +74,7 @@ public class ApprovalService {
                         m.put("outgoingTime", outgoing.toString());
                         m.put("expectedReturnTime", expected.toString());
                         require(
-                                db.all("outings").stream()
+                                applications.all("outings").stream()
                                         .noneMatch(
                                                 r ->
                                                         number(r.get("customerId")) == customer
@@ -85,7 +97,7 @@ public class ApprovalService {
                     m.put("auditPerson", null);
                     m.put("auditTime", null);
                     m.put("createdBy", user.get("id"));
-                    return db.insert(type, m);
+                    return applications.insert(type, m);
                 });
     }
 
@@ -95,14 +107,14 @@ public class ApprovalService {
         AccountService.adminOnly(user);
         return db.mutate(
                 () -> {
-                    long customer = number(db.get(type, id).get("customerId"));
+                    long customer = number(applications.byId(type, id).get("customerId"));
                     db.lockRow("customers", customer);
                     // 加客户锁之后重新读取申请，避免使用加锁前的过期快照
-                    var application = db.get(type, id);
+                    var application = applications.byId(type, id);
                     require(number(application.get("auditStatus")) == 0, "该申请已审批，不能重复操作");
                     require(data.get("approved") instanceof Boolean, "approved必须是布尔值");
                     boolean approved = Boolean.TRUE.equals(data.get("approved"));
-                    var c = db.get("customers", customer);
+                    var c = customerDao.byId(customer);
                     long bed = number(c.get("bedId"));
                     Map<String, Object> patch =
                             map(
@@ -117,23 +129,23 @@ public class ApprovalService {
                                             ? data.get("remark")
                                             : application.get("remarks"));
                     // 条件更新保证即使多个应用实例并发，也只有一个审批结果能写入
-                    db.decideApplication(type, id, patch);
+                    applications.decide(type, id, patch);
                     if (approved) {
                         require("在住".equals(c.get("status")), "客户已不在住，无法批准此申请");
                         if (type.equals("outings")) {
-                            require("有人".equals(db.get("beds", bed).get("status")), "客户已外出");
-                            db.changeOccupiedBedStatus(bed, customer, "有人", "外出");
+                            require("有人".equals(beds.byId(bed).get("status")), "客户已外出");
+                            beds.changeOccupiedStatus(bed, customer, "有人", "外出");
                         } else if ("保留床位".equals(application.get("retreatType"))) {
-                            String previous = text(db.get("beds", bed).get("status"));
+                            String previous = text(beds.byId(bed).get("status"));
                             require(Set.of("有人", "外出").contains(previous), "床位状态不一致");
-                            db.changeOccupiedBedStatus(bed, customer, previous, "有人");
-                            db.update("customers", customer, map("status", "保留床位"));
+                            beds.changeOccupiedStatus(bed, customer, previous, "有人");
+                            customerDao.update(customer, map("status", "保留床位"));
                         } else {
                             customers.releaseBed(customer, text(application.get("retreatTime")));
-                            db.update("customers", customer, map("status", "退住"));
+                            customerDao.update(customer, map("status", "退住"));
                         }
                     }
-                    return db.get(type, id);
+                    return applications.byId(type, id);
                 });
     }
 
@@ -141,14 +153,14 @@ public class ApprovalService {
     public Object withdraw(Map<String, Object> user, String type, long id) {
         return db.mutate(
                 () -> {
-                    long customer = number(db.get(type, id).get("customerId"));
+                    long customer = number(applications.byId(type, id).get("customerId"));
                     db.lockRow("customers", customer);
-                    var row = db.get(type, id);
+                    var row = applications.byId(type, id);
                     customers.scopeCustomer(user, customer);
                     require(number(row.get("auditStatus")) == 0, "只有待审批申请可以撤回");
                     if (!AccountService.admin(user) && number(row.get("createdBy")) != number(user.get("id")))
                         throw new ApiException(403, "仅可撤回本人提交的申请");
-                    db.delete(type, id);
+                    applications.delete(type, id);
                     return map("message", "申请已撤回");
                 });
     }
@@ -157,9 +169,9 @@ public class ApprovalService {
     public Object returnHome(Map<String, Object> user, long id, Map<String, Object> data) {
         return db.mutate(
                 () -> {
-                    long customer = number(db.get("outings", id).get("customerId"));
+                    long customer = number(applications.byId("outings", id).get("customerId"));
                     var c = customers.activeCustomer(user, customer);
-                    var row = db.get("outings", id);
+                    var row = applications.byId("outings", id);
                     require(number(row.get("auditStatus")) == 1, "仅已批准的外出可登记回院");
                     require(text(row.get("actualReturnTime")).isEmpty(), "该申请已登记回院");
                     String actual = text(data.get("actualReturnTime"));
@@ -170,8 +182,8 @@ public class ApprovalService {
                             !time.isBefore(dateTime(row.get("outgoingTime"), "外出时间")),
                             "实际回院时间不能早于外出时间");
                     require(!time.isAfter(LocalDateTime.now()), "实际回院时间不能在未来");
-                    db.changeOccupiedBedStatus(number(c.get("bedId")), customer, "外出", "有人");
-                    return db.update("outings", id, map("actualReturnTime", time.toString()));
+                    beds.changeOccupiedStatus(number(c.get("bedId")), customer, "外出", "有人");
+                    return applications.update("outings", id, map("actualReturnTime", time.toString()));
                 });
     }
 }

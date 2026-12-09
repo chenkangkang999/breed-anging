@@ -1,4 +1,4 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -12,7 +12,7 @@ import java.util.Map;
  * 关闭演示模式后，这些固定密码会被禁止用于登录，以保证生产环境安全。
  */
 @Component
-class DemoAccounts {
+public class DemoAccounts {
 
     /** 内置管理员演示密码。 */
     private static final String ADMIN_PASSWORD = "Admin@123";
@@ -23,7 +23,7 @@ class DemoAccounts {
     /** 是否启用演示模式，来自配置项 {@code eldercare.auth.demo-enabled}，默认 true。 */
     private final boolean enabled;
 
-    DemoAccounts(@Value("${eldercare.auth.demo-enabled:true}") boolean enabled) {
+    public DemoAccounts(@Value("${eldercare.auth.demo-enabled:true}") boolean enabled) {
         this.enabled = enabled;
     }
 
@@ -32,12 +32,12 @@ class DemoAccounts {
      *
      * <p>当演示模式关闭时，演示密码不允许再用于登录。
      */
-    boolean blocksPassword(String password) {
+    public boolean blocksPassword(String password) {
         return !enabled && (ADMIN_PASSWORD.equals(password) || CARE_PASSWORD.equals(password));
     }
 
     /** 返回演示账号的配置信息，供前端登录页展示演示账号入口。 */
-    Map<String, Object> configuration() {
+    public Map<String, Object> configuration() {
         Map<String, ?> accounts =
                 enabled
                         ? Map.of(

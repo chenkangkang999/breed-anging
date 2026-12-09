@@ -1,9 +1,15 @@
-package com.neuedu.eldercare;
+package com.neuedu.eldercare.service;
 
-import static com.neuedu.eldercare.Database.*;
-import static com.neuedu.eldercare.Validations.*;
+import static com.neuedu.eldercare.dao.Database.*;
+import static com.neuedu.eldercare.service.Validations.*;
+
+import com.neuedu.eldercare.ApiException;
+import com.neuedu.eldercare.dao.CustomerDao;
+import com.neuedu.eldercare.dao.Database;
+import com.neuedu.eldercare.dao.UserDao;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -17,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 账户服务：负责登录鉴权、会话管理和账号（用户）的新增 / 修改。
+ * 账户服务：负责登录鉴权、会话管理和账号（用户）的新增 / 修改 / 删除。
  *
  * <p>会话使用"内存令牌 + 身份快照"方案：每次请求都会比对账号快照，
  * 账号被修改或停用后，旧会话立刻失效；账号写操作提交后也会主动下线其全部会话。
@@ -25,8 +31,11 @@ import java.util.concurrent.atomic.AtomicReference;
 @Service
 public class AccountService {
 
-    final Database db;
+    private final Database db;
+    private final UserDao users;
+    private final CustomerDao customers;
     private final DemoAccounts demoAccounts;
+    private final BCryptPasswordEncoder passwords;
 
     /** 账号身份快照，用于会话校验时对比账号是否被修改。 */
     private record AccountIdentity(
@@ -44,13 +53,18 @@ public class AccountService {
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
-    AccountService(Database db, DemoAccounts demoAccounts) {
+    public AccountService(
+            Database db, DemoAccounts demoAccounts, BCryptPasswordEncoder passwords) {
         this.db = db;
+        this.users = new UserDao(db);
+        this.customers = new CustomerDao(db);
         this.demoAccounts = demoAccounts;
+        this.passwords = passwords;
     }
 
-    AccountService(Database db) {
-        this(db, new DemoAccounts(db.demoEnabled));
+    /** 测试用便捷构造：使用默认演示配置与独立密码编码器。 */
+    public AccountService(Database db) {
+        this(db, new DemoAccounts(db.demoEnabled), new BCryptPasswordEncoder());
     }
 
     /** 判断用户是否为管理员。 */
@@ -79,12 +93,12 @@ public class AccountService {
             throw invalidCredentials();
         }
         var user =
-                db.findBy("users", "username", username).stream()
+                users.byUsername(username).stream()
                         .filter(account -> username.equals(text(account.get("username"))))
                         .findFirst()
                         .orElseThrow(AccountService::invalidCredentials);
         var verified = accountIdentity(user);
-        if (!db.passwords.matches(pass, verified.passwordHash())) throw invalidCredentials();
+        if (!passwords.matches(pass, verified.passwordHash())) throw invalidCredentials();
         if (!"启用".equals(verified.status())) throw new ApiException(403, "该用户已停用");
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
@@ -129,7 +143,7 @@ public class AccountService {
 
     /** 按 id 查询账号。 */
     private Optional<Map<String, Object>> findAccount(long id) {
-        return db.findBy("users", "id", id).stream().findFirst();
+        return users.findById(id);
     }
 
     /** 提取账号身份快照。 */
@@ -149,7 +163,7 @@ public class AccountService {
         }
     }
 
-    /** 事务提交后强制下线指定用户的所有会话（账号被修改 / 停用时调用）。 */
+    /** 事务提交后强制下线指定用户的所有会话（账号被修改 / 停用 / 删除时调用）。 */
     void revokeSessionsAfterCommit(long userId) {
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
@@ -165,6 +179,40 @@ public class AccountService {
         if (auth != null && auth.startsWith("Bearer ")) sessions.remove(auth.substring(7));
     }
 
+    // ---------- 账号管理（管理员） ----------
+
+    /** 新增用户账号（仅管理员）。 */
+    public Object createUser(Map<String, Object> actor, Map<String, Object> data) {
+        adminOnly(actor);
+        return db.mutate(() -> safeUser(saveUser(actor, null, data)));
+    }
+
+    /** 修改用户账号（仅管理员）：身份信息变化时，事务提交后强制下线该账号旧会话。 */
+    public Object changeUser(Map<String, Object> actor, long id, Map<String, Object> data) {
+        adminOnly(actor);
+        return db.mutate(
+                () -> {
+                    db.lockRow("users", id);
+                    Map<String, Object> m = new LinkedHashMap<>(users.byId(id));
+                    m.putAll(data);
+                    m.remove("id");
+                    return updateUser(actor, id, m);
+                });
+    }
+
+    /** 删除用户账号（仅管理员）：不能删除自己，仍服务客户的管家不能删除。 */
+    public Object deleteUser(Map<String, Object> actor, long id) {
+        adminOnly(actor);
+        return db.mutate(
+                () -> {
+                    require(number(actor.get("id")) != id, "不能删除当前登录用户");
+                    require(customers.byCaregiver(id).isEmpty(), "请先移除该管家服务的客户");
+                    users.delete(id);
+                    revokeSessionsAfterCommit(id);
+                    return map("message", "已删除");
+                });
+    }
+
     /** 新增或修改用户账号，处理密码加密与唯一性校验。 */
     Map<String, Object> saveUser(Map<String, Object> actor, Long id, Map<String, Object> m) {
         required(m, "username", "nickname", "role", "phoneNumber");
@@ -175,7 +223,7 @@ public class AccountService {
         if (!text(m.get("sex")).isEmpty()) oneOf(m.get("sex"), "性别", "男", "女");
         require(text(m.get("phoneNumber")).matches("[0-9+() -]{6,20}"), "电话号码格式不正确");
         require(
-                db.all("users").stream()
+                users.all().stream()
                         .noneMatch(
                                 u ->
                                         (id == null || number(u.get("id")) != id)
@@ -188,7 +236,7 @@ public class AccountService {
                     "当前管理员不能停用自己或修改自己的角色");
         if (id != null && (!"CARE".equals(m.get("role")) || !"启用".equals(m.get("status"))))
             require(
-                    db.all("customers").stream().noneMatch(c -> number(c.get("userId")) == id),
+                    customers.byCaregiver(id).isEmpty(),
                     "请先移除该管家服务的客户");
         m.remove("passwordHash");
         String pass = text(m.remove("password"));
@@ -197,14 +245,14 @@ public class AccountService {
                     pass.length() >= 8 && pass.getBytes(StandardCharsets.UTF_8).length <= 72,
                     "密码至少为8个字符，编码后不可超过72字节");
             require(!demoAccounts.blocksPassword(pass), "演示密码已禁用，请设置其他密码");
-            m.put("passwordHash", db.passwords.encode(pass));
+            m.put("passwordHash", passwords.encode(pass));
         }
-        return id == null ? db.insert("users", m) : db.update("users", id, m);
+        return id == null ? users.insert(m) : users.update(id, m);
     }
 
     /** 修改账号：身份信息变化时，事务提交后强制下线该账号的旧会话。 */
     Map<String, Object> updateUser(Map<String, Object> actor, long id, Map<String, Object> m) {
-        var old = db.get("users", id);
+        var old = users.byId(id);
         var updated = saveUser(actor, id, m);
         if (!accountIdentity(old).equals(accountIdentity(updated))) revokeSessionsAfterCommit(id);
         return safeUser(updated);

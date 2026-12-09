@@ -1,6 +1,6 @@
 package com.neuedu.eldercare;
 
-import static com.neuedu.eldercare.Database.*;
+import static com.neuedu.eldercare.dao.Database.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 

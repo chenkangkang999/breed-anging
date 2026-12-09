@@ -2,6 +2,8 @@ package com.neuedu.eldercare;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.neuedu.eldercare.service.LoginRateLimiter;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
