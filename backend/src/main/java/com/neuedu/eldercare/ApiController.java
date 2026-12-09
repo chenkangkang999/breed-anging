@@ -20,25 +20,43 @@ import java.util.function.Function;
 /**
  * REST 控制器：对外暴露系统的 HTTP API（路径前缀 /api）。
  *
- * <p>职责仅限"接收请求、解析参数、调用服务、返回结果"；业务规则都在
- * {@link EldercareService} 中。写操作统一通过 {@link MutationAudit} 做审计。
+ * <p>职责仅限"接收请求、解析参数、调用服务、返回结果"，业务规则分布在各业务服务中：
+ * {@link AccountService}（鉴权 / 账号）、{@link CustomerService}（客户 / 床位 / 级别）、
+ * {@link CareService}（购买 / 护理）、{@link ApprovalService}（外出 / 退住审批）、
+ * {@link ResourceService}（通用资源增删改）、{@link OverviewService}（状态快照）。
+ * 写操作统一通过 {@link MutationAudit} 做审计。
  */
 @RestController
 @RequestMapping("/api")
 public class ApiController {
-    private final EldercareService service;
+    private final AccountService accounts;
+    private final CustomerService customers;
+    private final CareService care;
+    private final ApprovalService approvals;
+    private final ResourceService resources;
+    private final OverviewService overview;
     private final CareRecordsQuery careRecords;
     private final LoginRateLimiter loginRateLimiter;
     private final DemoAccounts demoAccounts;
     private final MutationAudit audit;
 
     ApiController(
-            EldercareService service,
+            AccountService accounts,
+            CustomerService customers,
+            CareService care,
+            ApprovalService approvals,
+            ResourceService resources,
+            OverviewService overview,
             CareRecordsQuery careRecords,
             LoginRateLimiter loginRateLimiter,
             DemoAccounts demoAccounts,
             MutationAudit audit) {
-        this.service = service;
+        this.accounts = accounts;
+        this.customers = customers;
+        this.care = care;
+        this.approvals = approvals;
+        this.resources = resources;
+        this.overview = overview;
         this.careRecords = careRecords;
         this.loginRateLimiter = loginRateLimiter;
         this.demoAccounts = demoAccounts;
@@ -68,7 +86,7 @@ public class ApiController {
     /** 登录：在限流保护下调用登录服务。 */
     @PostMapping("/auth/login")
     Object login(@RequestBody Map<String, Object> body, HttpServletRequest request) {
-        return loginRateLimiter.authenticate(request.getRemoteAddr(), () -> service.login(body));
+        return loginRateLimiter.authenticate(request.getRemoteAddr(), () -> accounts.login(body));
     }
 
     /** 返回演示账号配置（禁用缓存）。 */
@@ -82,13 +100,13 @@ public class ApiController {
     /** 返回当前登录用户信息（已去除密码哈希）。 */
     @GetMapping("/auth/me")
     Object me(@RequestHeader(value = "Authorization", required = false) String auth) {
-        return service.safeUser(service.current(auth));
+        return accounts.safeUser(accounts.current(auth));
     }
 
     /** 退出登录。 */
     @PostMapping("/auth/logout")
     Object logout(@RequestHeader(value = "Authorization", required = false) String auth) {
-        service.logout(auth);
+        accounts.logout(auth);
         return map("message", "已退出登录");
     }
 
@@ -97,7 +115,7 @@ public class ApiController {
     Object state(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "true") boolean includeCareRecords) {
-        return service.state(service.current(auth), includeCareRecords);
+        return overview.state(accounts.current(auth), includeCareRecords);
     }
 
     /** 分页 / 关键词查询护理记录，支持导出全部。 */
@@ -109,7 +127,7 @@ public class ApiController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "8") int size,
             @RequestParam(defaultValue = "false") boolean export) {
-        return careRecords.search(service.current(auth), q, customerId, page, size, export);
+        return careRecords.search(accounts.current(auth), q, customerId, page, size, export);
     }
 
     /** 查询最近操作审计（仅管理员）。 */
@@ -117,7 +135,7 @@ public class ApiController {
     Object audit(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "" + MutationAudit.DEFAULT_LIMIT) int limit) {
-        return audit.recent(service.current(auth), limit);
+        return audit.recent(accounts.current(auth), limit);
     }
 
     /** 私有辅助：把写操作包装为带审计的事务执行。 */
@@ -126,7 +144,7 @@ public class ApiController {
             String action,
             String resource,
             Function<Map<String, Object>, Object> operation) {
-        return audit.write(() -> service.current(auth), action, resource, operation);
+        return audit.write(() -> accounts.current(auth), action, resource, operation);
     }
 
     /** 新增资源（通用）。 */
@@ -135,7 +153,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable String resource,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "CREATE", resource, user -> service.create(user, resource, body));
+        return mutate(auth, "CREATE", resource, user -> resources.create(user, resource, body));
     }
 
     /** 修改资源（通用）。 */
@@ -145,7 +163,7 @@ public class ApiController {
             @PathVariable String resource,
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "UPDATE", resource, user -> service.update(user, resource, id, body));
+        return mutate(auth, "UPDATE", resource, user -> resources.update(user, resource, id, body));
     }
 
     /** 删除资源（通用）。 */
@@ -154,7 +172,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable String resource,
             @PathVariable long id) {
-        return mutate(auth, "DELETE", resource, user -> service.delete(user, resource, id));
+        return mutate(auth, "DELETE", resource, user -> resources.delete(user, resource, id));
     }
 
     /** 客户调换床位。 */
@@ -163,7 +181,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "TRANSFER", "customers", user -> service.transfer(user, id, body));
+        return mutate(auth, "TRANSFER", "customers", user -> customers.transfer(user, id, body));
     }
 
     /** 为客户分配健康管家。 */
@@ -172,7 +190,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "ASSIGN", "customers", user -> service.assign(user, id, body));
+        return mutate(auth, "ASSIGN", "customers", user -> customers.assign(user, id, body));
     }
 
     /** 调整客户护理级别。 */
@@ -181,7 +199,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "SET_LEVEL", "customers", user -> service.setLevel(user, id, body));
+        return mutate(auth, "SET_LEVEL", "customers", user -> customers.setLevel(user, id, body));
     }
 
     /** 编辑床位历史记录。 */
@@ -191,7 +209,7 @@ public class ApiController {
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
         return mutate(
-                auth, "UPDATE", "bed-history", user -> service.history(user, id, body, false));
+                auth, "UPDATE", "bed-history", user -> customers.history(user, id, body, false));
     }
 
     /** 删除床位历史记录。 */
@@ -200,7 +218,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id) {
         return mutate(
-                auth, "DELETE", "bed-history", user -> service.history(user, id, Map.of(), true));
+                auth, "DELETE", "bed-history", user -> customers.history(user, id, Map.of(), true));
     }
 
     /** 购买护理服务（单个）。 */
@@ -208,7 +226,7 @@ public class ApiController {
     Object purchase(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "PURCHASE", "services", user -> service.purchase(user, body, false));
+        return mutate(auth, "PURCHASE", "services", user -> care.purchase(user, body, false));
     }
 
     /** 批量购买护理服务。 */
@@ -217,7 +235,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody Map<String, Object> body) {
         return mutate(
-                auth, "PURCHASE_BATCH", "services", user -> service.purchase(user, body, true));
+                auth, "PURCHASE_BATCH", "services", user -> care.purchase(user, body, true));
     }
 
     /** 续费护理服务。 */
@@ -226,7 +244,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "RENEW", "services", user -> service.renew(user, id, body));
+        return mutate(auth, "RENEW", "services", user -> care.renew(user, id, body));
     }
 
     /** 移除护理服务。 */
@@ -234,7 +252,7 @@ public class ApiController {
     Object removeService(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id) {
-        return mutate(auth, "DELETE", "services", user -> service.removeService(user, id));
+        return mutate(auth, "DELETE", "services", user -> care.removeService(user, id));
     }
 
     /** 录入护理记录。 */
@@ -242,7 +260,7 @@ public class ApiController {
     Object care(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "CREATE", "care-records", user -> service.care(user, body));
+        return mutate(auth, "CREATE", "care-records", user -> care.care(user, body));
     }
 
     /** 删除护理记录。 */
@@ -250,7 +268,7 @@ public class ApiController {
     Object removeCare(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id) {
-        return mutate(auth, "DELETE", "care-records", user -> service.removeCare(user, id));
+        return mutate(auth, "DELETE", "care-records", user -> care.removeCare(user, id));
     }
 
     /** 提交外出申请。 */
@@ -258,7 +276,7 @@ public class ApiController {
     Object outing(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "APPLY", "outings", user -> service.apply(user, "outings", body));
+        return mutate(auth, "APPLY", "outings", user -> approvals.apply(user, "outings", body));
     }
 
     /** 提交退住申请。 */
@@ -266,7 +284,7 @@ public class ApiController {
     Object checkout(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody Map<String, Object> body) {
-        return mutate(auth, "APPLY", "checkouts", user -> service.apply(user, "checkouts", body));
+        return mutate(auth, "APPLY", "checkouts", user -> approvals.apply(user, "checkouts", body));
     }
 
     /** 审批外出申请。 */
@@ -276,7 +294,7 @@ public class ApiController {
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
         return mutate(
-                auth, "REVIEW", "outings", user -> service.approve(user, "outings", id, body));
+                auth, "REVIEW", "outings", user -> approvals.approve(user, "outings", id, body));
     }
 
     /** 审批退住申请。 */
@@ -286,7 +304,7 @@ public class ApiController {
             @PathVariable long id,
             @RequestBody Map<String, Object> body) {
         return mutate(
-                auth, "REVIEW", "checkouts", user -> service.approve(user, "checkouts", id, body));
+                auth, "REVIEW", "checkouts", user -> approvals.approve(user, "checkouts", id, body));
     }
 
     /** 撤回外出申请。 */
@@ -294,7 +312,7 @@ public class ApiController {
     Object withdrawOuting(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id) {
-        return mutate(auth, "WITHDRAW", "outings", user -> service.withdraw(user, "outings", id));
+        return mutate(auth, "WITHDRAW", "outings", user -> approvals.withdraw(user, "outings", id));
     }
 
     /** 撤回退住申请。 */
@@ -303,7 +321,7 @@ public class ApiController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable long id) {
         return mutate(
-                auth, "WITHDRAW", "checkouts", user -> service.withdraw(user, "checkouts", id));
+                auth, "WITHDRAW", "checkouts", user -> approvals.withdraw(user, "checkouts", id));
     }
 
     /** 登记外出客户回院。 */
@@ -316,7 +334,7 @@ public class ApiController {
                 auth,
                 "RETURN",
                 "outings",
-                user -> service.returnHome(user, id, body == null ? Map.of() : body));
+                user -> approvals.returnHome(user, id, body == null ? Map.of() : body));
     }
 
     /** 统一处理业务异常，返回对应状态码与中文提示。 */

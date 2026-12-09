@@ -60,6 +60,23 @@ class DataIntegrityIntegrationTest {
         return second;
     }
 
+    // 用指定数据源构建一套独立的业务服务，模拟另一个应用实例
+    ResourceService resources(Database instance) {
+        return new ResourceService(instance, new AccountService(instance), new CustomerService(instance));
+    }
+
+    CustomerService customers(Database instance) {
+        return new CustomerService(instance);
+    }
+
+    CareService care(Database instance) {
+        return new CareService(instance, new CustomerService(instance));
+    }
+
+    ApprovalService approvals(Database instance) {
+        return new ApprovalService(instance, new CustomerService(instance));
+    }
+
     static void await(CyclicBarrier barrier) {
         try {
             barrier.await(10, TimeUnit.SECONDS);
@@ -135,10 +152,9 @@ class DataIntegrityIntegrationTest {
     @Test
     void twoAdmissionsToOneBedHaveOneWinnerAtDatabaseBoundary() throws Exception {
         var rendezvous = new CyclicBarrier(2);
-        var a = new EldercareService(independentInstance(rendezvous));
-        var b = new EldercareService(independentInstance(rendezvous));
-        // Both requests must pass their original read checks before the conditional SQL update
-        // races.
+        var a = resources(independentInstance(rendezvous));
+        var b = resources(independentInstance(rendezvous));
+        // 两个请求都要先通过各自的读取校验，再在条件更新 SQL 上竞争
         oneSuccess(
                 race(
                         () -> a.create(admin, "customers", applicant("320102195105158881", 13)),
@@ -152,8 +168,8 @@ class DataIntegrityIntegrationTest {
     @Test
     void competingTransfersKeepLosersOldBedAndHistoryIntact() throws Exception {
         var rendezvous = new CyclicBarrier(2);
-        var a = new EldercareService(independentInstance(rendezvous));
-        var b = new EldercareService(independentInstance(rendezvous));
+        var a = customers(independentInstance(rendezvous));
+        var b = customers(independentInstance(rendezvous));
         oneSuccess(
                 race(
                         () -> a.transfer(admin, 1, map("bedId", 13, "reason", "调床A")),
@@ -221,8 +237,8 @@ class DataIntegrityIntegrationTest {
     void oneRemainingCareUseCannotBeSpentTwiceAcrossServiceInstances() throws Exception {
         long sid = number(serviceForOneUse().get("id"));
         long before = count("SELECT COUNT(*) FROM ec_care_records WHERE service_id=?", sid);
-        var a = new EldercareService(independentInstance(null));
-        var b = new EldercareService(independentInstance(null));
+        var a = care(independentInstance(null));
+        var b = care(independentInstance(null));
         oneSuccess(
                 race(
                         () -> a.care(caregiver, careInput(sid, 1, "护理A")),
@@ -259,7 +275,7 @@ class DataIntegrityIntegrationTest {
     @Test
     void invalidCareCountsAndFailedRecordInsertionDoNotConsumeBalance() {
         long sid = number(serviceForOneUse().get("id"));
-        var service = new EldercareService(db);
+        var service = care(db);
         for (long count : List.of(0L, -1L, 2L))
             assertThrows(
                     ApiException.class,
@@ -281,7 +297,7 @@ class DataIntegrityIntegrationTest {
     /** 并发审批同一申请，最终只能产生一个审批结果。 */
     @Test
     void competingApprovalDecisionsProduceExactlyOneFinalDecision() throws Exception {
-        var service = new EldercareService(db);
+        var service = approvals(db);
         var input =
                 map(
                         "customerId",
@@ -302,8 +318,8 @@ class DataIntegrityIntegrationTest {
                 number(
                         ((Map<String, Object>) service.apply(caregiver, "outings", input))
                                 .get("id"));
-        var a = new EldercareService(independentInstance(null));
-        var b = new EldercareService(independentInstance(null));
+        var a = approvals(independentInstance(null));
+        var b = approvals(independentInstance(null));
         oneSuccess(
                 race(
                         () -> a.approve(admin, "outings", id, map("approved", true)),
@@ -316,7 +332,7 @@ class DataIntegrityIntegrationTest {
     /** 膳食唯一性约束覆盖新增、修改与并发实例。 */
     @Test
     void scheduleUniquenessCoversCreateUpdateAndConcurrentInstances() throws Exception {
-        var service = new EldercareService(db);
+        var service = resources(db);
         var existing = db.all("meals").get(0);
         Map<String, Object> same =
                 map(
@@ -353,8 +369,8 @@ class DataIntegrityIntegrationTest {
                                 .get("id"));
         Map<String, Object> newSlot =
                 map("weekDay", "周日", "mealType", 3, "foodId", food, "taste", "清淡");
-        var a = new EldercareService(independentInstance(null));
-        var b = new EldercareService(independentInstance(null));
+        var a = resources(independentInstance(null));
+        var b = resources(independentInstance(null));
         oneSuccess(
                 race(
                         () -> a.create(admin, "meals", newSlot),
@@ -401,12 +417,12 @@ class DataIntegrityIntegrationTest {
                             String.class));
             assertThrows(
                     ApiException.class,
-                    () -> new EldercareService(migrated).create(admin, "meals", original));
+                    () -> resources(migrated).create(admin, "meals", original));
             // An explicit user removal, not startup cleanup, makes the next migration retry
             // eligible.
             long duplicate =
                     migrated.jdbc.queryForObject("SELECT MAX(id) FROM ec_meals", Long.class);
-            new EldercareService(migrated).delete(admin, "meals", duplicate);
+            resources(migrated).delete(admin, "meals", duplicate);
             migrated.migrateIntegrity();
             assertEquals(
                     "APPLIED",

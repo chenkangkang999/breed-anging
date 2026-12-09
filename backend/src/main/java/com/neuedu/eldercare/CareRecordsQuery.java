@@ -88,7 +88,7 @@ class CareRecordsQuery {
             throw new ApiException(400, "查询关键词不能超过 200 字");
         }
 
-        boolean admin = EldercareService.admin(actor);
+        boolean admin = AccountService.admin(actor);
         List<String> conditions = new ArrayList<>();
         List<Object> parameters = new ArrayList<>();
         String joins = JOINS;

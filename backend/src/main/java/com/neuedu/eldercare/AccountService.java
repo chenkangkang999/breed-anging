@@ -1,0 +1,212 @@
+package com.neuedu.eldercare;
+
+import static com.neuedu.eldercare.Database.*;
+import static com.neuedu.eldercare.Validations.*;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 账户服务：负责登录鉴权、会话管理和账号（用户）的新增 / 修改。
+ *
+ * <p>会话使用"内存令牌 + 身份快照"方案：每次请求都会比对账号快照，
+ * 账号被修改或停用后，旧会话立刻失效；账号写操作提交后也会主动下线其全部会话。
+ */
+@Service
+public class AccountService {
+
+    final Database db;
+    private final DemoAccounts demoAccounts;
+
+    /** 账号身份快照，用于会话校验时对比账号是否被修改。 */
+    private record AccountIdentity(
+            String username, String role, String status, String passwordHash) {}
+
+    /** 登录会话：用户 id、过期时间与身份快照。 */
+    private record Session(long userId, Instant expiresAt, AccountIdentity identity) {}
+
+    /** 令牌 -> 会话 的存储，使用并发 Map 保证线程安全。 */
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    /** 下次清理过期会话的时间（惰性清理，避免每次请求都全量扫描）。 */
+    private final AtomicReference<Instant> nextSessionCleanup =
+            new AtomicReference<>(Instant.EPOCH);
+    /** 安全随机数生成器，用于生成会话令牌。 */
+    private final SecureRandom random = new SecureRandom();
+
+    @Autowired
+    AccountService(Database db, DemoAccounts demoAccounts) {
+        this.db = db;
+        this.demoAccounts = demoAccounts;
+    }
+
+    AccountService(Database db) {
+        this(db, new DemoAccounts(db.demoEnabled));
+    }
+
+    /** 判断用户是否为管理员。 */
+    static boolean admin(Map<String, Object> user) {
+        return "ADMIN".equals(user.get("role"));
+    }
+
+    /** 仅允许管理员，否则抛 403。 */
+    static void adminOnly(Map<String, Object> user) {
+        if (!admin(user)) throw new ApiException(403, "仅管理员可执行此操作");
+    }
+
+    /** 返回去除密码哈希后的用户信息，避免敏感字段泄露给前端。 */
+    public Map<String, Object> safeUser(Map<String, Object> user) {
+        Map<String, Object> clean = new LinkedHashMap<>(user);
+        clean.remove("passwordHash");
+        return clean;
+    }
+
+    /** 用户登录：校验账号密码与状态，成功后签发 12 小时有效的会话令牌。 */
+    public Map<String, Object> login(Map<String, Object> data) {
+        clearExpiredSessions(Instant.now());
+        String username = text(data.get("username")), pass = text(data.get("password"));
+        if (demoAccounts.blocksPassword(pass)
+                || pass.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw invalidCredentials();
+        }
+        var user =
+                db.findBy("users", "username", username).stream()
+                        .filter(account -> username.equals(text(account.get("username"))))
+                        .findFirst()
+                        .orElseThrow(AccountService::invalidCredentials);
+        var verified = accountIdentity(user);
+        if (!db.passwords.matches(pass, verified.passwordHash())) throw invalidCredentials();
+        if (!"启用".equals(verified.status())) throw new ApiException(403, "该用户已停用");
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        long id = number(user.get("id"));
+        // 在账号写入的同一把监视锁下复核身份并签发令牌，避免与账号修改并发竞争
+        synchronized (db) {
+            var latest = findAccount(id).orElseThrow(AccountService::invalidCredentials);
+            if (!verified.equals(accountIdentity(latest))) throw invalidCredentials();
+            sessions.put(
+                    token, new Session(id, Instant.now().plus(Duration.ofHours(12)), verified));
+            return map("token", token, "user", safeUser(latest));
+        }
+    }
+
+    /** 解析并校验 Authorization 头中的令牌，返回当前登录用户。 */
+    public Map<String, Object> current(String authorization) {
+        Instant now = Instant.now();
+        clearExpiredSessions(now);
+        String token =
+                authorization != null && authorization.startsWith("Bearer ")
+                        ? authorization.substring(7)
+                        : "";
+        Session session = sessions.get(token);
+        if (session == null) throw new ApiException(401, "登录已过期，请重新登录");
+        if (!now.isBefore(session.expiresAt())) {
+            sessions.remove(token, session);
+            throw new ApiException(401, "登录已过期，请重新登录");
+        }
+        var user = findAccount(session.userId());
+        if (user.isEmpty() || !session.identity().equals(accountIdentity(user.get()))) {
+            sessions.remove(token, session);
+            throw new ApiException(401, "登录用户已失效，请重新登录");
+        }
+        return user.get();
+    }
+
+    /** 构造统一的"账号或密码不正确"异常。 */
+    private static ApiException invalidCredentials() {
+        return new ApiException(401, "账号或密码不正确");
+    }
+
+    /** 按 id 查询账号。 */
+    private Optional<Map<String, Object>> findAccount(long id) {
+        return db.findBy("users", "id", id).stream().findFirst();
+    }
+
+    /** 提取账号身份快照。 */
+    private static AccountIdentity accountIdentity(Map<String, Object> user) {
+        return new AccountIdentity(
+                text(user.get("username")),
+                text(user.get("role")),
+                text(user.get("status")),
+                text(user.get("passwordHash")));
+    }
+
+    /** 惰性清理过期会话（每 60 秒最多执行一次）。 */
+    private void clearExpiredSessions(Instant now) {
+        Instant next = nextSessionCleanup.get();
+        if (!now.isBefore(next) && nextSessionCleanup.compareAndSet(next, now.plusSeconds(60))) {
+            sessions.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+        }
+    }
+
+    /** 事务提交后强制下线指定用户的所有会话（账号被修改 / 停用时调用）。 */
+    void revokeSessionsAfterCommit(long userId) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        sessions.entrySet().removeIf(entry -> entry.getValue().userId() == userId);
+                    }
+                });
+    }
+
+    /** 退出登录：移除当前令牌对应的会话。 */
+    public void logout(String auth) {
+        if (auth != null && auth.startsWith("Bearer ")) sessions.remove(auth.substring(7));
+    }
+
+    /** 新增或修改用户账号，处理密码加密与唯一性校验。 */
+    Map<String, Object> saveUser(Map<String, Object> actor, Long id, Map<String, Object> m) {
+        required(m, "username", "nickname", "role", "phoneNumber");
+        require(text(m.get("username")).matches("[a-zA-Z0-9_-]{3,30}"), "账号应为3至30位字母、数字、下划线");
+        oneOf(m.get("role"), "角色", "ADMIN", "CARE");
+        m.putIfAbsent("status", "启用");
+        oneOf(m.get("status"), "状态", "启用", "停用");
+        if (!text(m.get("sex")).isEmpty()) oneOf(m.get("sex"), "性别", "男", "女");
+        require(text(m.get("phoneNumber")).matches("[0-9+() -]{6,20}"), "电话号码格式不正确");
+        require(
+                db.all("users").stream()
+                        .noneMatch(
+                                u ->
+                                        (id == null || number(u.get("id")) != id)
+                                                && text(u.get("username"))
+                                                        .equals(text(m.get("username")))),
+                "账号已存在");
+        if (id != null && id == number(actor.get("id")))
+            require(
+                    "ADMIN".equals(m.get("role")) && "启用".equals(m.get("status")),
+                    "当前管理员不能停用自己或修改自己的角色");
+        if (id != null && (!"CARE".equals(m.get("role")) || !"启用".equals(m.get("status"))))
+            require(
+                    db.all("customers").stream().noneMatch(c -> number(c.get("userId")) == id),
+                    "请先移除该管家服务的客户");
+        m.remove("passwordHash");
+        String pass = text(m.remove("password"));
+        if (id == null || !pass.isEmpty()) {
+            require(
+                    pass.length() >= 8 && pass.getBytes(StandardCharsets.UTF_8).length <= 72,
+                    "密码至少为8个字符，编码后不可超过72字节");
+            require(!demoAccounts.blocksPassword(pass), "演示密码已禁用，请设置其他密码");
+            m.put("passwordHash", db.passwords.encode(pass));
+        }
+        return id == null ? db.insert("users", m) : db.update("users", id, m);
+    }
+
+    /** 修改账号：身份信息变化时，事务提交后强制下线该账号的旧会话。 */
+    Map<String, Object> updateUser(Map<String, Object> actor, long id, Map<String, Object> m) {
+        var old = db.get("users", id);
+        var updated = saveUser(actor, id, m);
+        if (!accountIdentity(old).equals(accountIdentity(updated))) revokeSessionsAfterCommit(id);
+        return safeUser(updated);
+    }
+}

@@ -87,8 +87,8 @@ VALUES (?, ?, ?, ?, ?)
      * @param limit 返回条数，范围 1~100
      */
     List<Map<String, Object>> recent(Map<String, Object> actor, int limit) {
-        EldercareService.adminOnly(actor);
-        EldercareService.require(limit >= 1 && limit <= MAX_LIMIT, "审计查询条数应在 1 至 100 之间");
+        AccountService.adminOnly(actor);
+        Validations.require(limit >= 1 && limit <= MAX_LIMIT, "审计查询条数应在 1 至 100 之间");
         return db.jdbc.query(
                 """
                 SELECT id, occurred_at_utc, actor_id, actor_role, action, resource
