@@ -8,3 +8,7 @@ runtime/
 *.iml
 .env
 .env.*
+
+# Python 训练环境：虚拟环境不入库
+ai/.venv/
+__pycache__/
