@@ -335,5 +335,7 @@ export function useMeals(props, emit) {
     doDelete,
     selectTab,
     imageError,
+    days,
+    mealTypes,
   };
 }

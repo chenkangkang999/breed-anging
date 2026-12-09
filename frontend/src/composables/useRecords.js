@@ -32,7 +32,7 @@ export {
 } from "./useCareRecordsQuery";
 export { floors, roomGroups } from "./useBedsMap";
 
-import { inCareRecords } from "./useAppState";
+import { inCareRecords, page, floor } from "./useAppState";
 import {
   PAGE_SIZE,
   rows,
@@ -70,6 +70,8 @@ export function useRecords() {
     careRecordsError,
     exporting,
     inCareRecords,
+    page,
+    floor,
     rows,
     statusOptions,
     totalRows,

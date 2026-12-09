@@ -11,6 +11,7 @@ import {
 } from "lucide-vue-next";
 import { state, isAdmin } from "./useAppState";
 import { customerName, itemName, serviceStatus } from "./useLookup";
+import { floors } from "./useBedsMap";
 
 /** 需要关注的服务（非「正常服务」状态）。 */
 export const nearServices = computed(() =>
@@ -143,6 +144,7 @@ export function useOverview() {
     nearServices,
     stats,
     occupancy,
+    floors,
     chartMonths,
     chartCounts,
     chartOuts,
