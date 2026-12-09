@@ -295,7 +295,7 @@ public class DemoDataSeeder {
                             "customerId",
                             i + 1,
                             "preferences",
-                            i % 2 == 0 ? "清淡、软食" : "少盐、温热",
+                            i == 1 ? "清真饮食，不吃猪肉" : i % 2 == 0 ? "清淡、软食" : "少盐、温热",
                             "attention",
                             i % 3 == 1 ? "低糖，避免坚硬食物" : "均衡营养，适量水果",
                             "remark",
@@ -407,7 +407,7 @@ public class DemoDataSeeder {
                         "createdBy",
                         2));
         String[] foods = {
-            "山药小米粥", "清蒸鲈鱼", "时蔬豆腐羹", "燕麦牛奶", "香菇鸡肉饭", "南瓜蒸蛋", "红枣银耳羹", "青菜肉末面", "清炒西兰花"
+            "山药小米粥", "清蒸鲈鱼", "时蔬豆腐羹", "燕麦牛奶", "香菇鸡肉饭", "南瓜蒸蛋", "红枣银耳羹", "青菜肉末面", "清炒西兰花", "番茄蛋花汤", "红烧肉"
         };
         for (int i = 0; i < foods.length; i++)
             db.insert(

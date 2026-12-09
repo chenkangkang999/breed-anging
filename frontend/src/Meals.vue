@@ -4,18 +4,23 @@
  * 业务逻辑集中在 composables/useMeals.js；
  * 日历 / 食品库与偏好列表 / 弹窗分别拆分为子组件。
  */
-import { CalendarDays, Carrot, Heart, Leaf, Plus } from "lucide-vue-next";
+import { ref } from "vue";
+import { CalendarDays, Carrot, Heart, Leaf, Plus, Sparkles } from "lucide-vue-next";
 import vReveal from "./revealOnScroll.js";
 import { useMeals } from "./composables/useMeals";
 import MealsCalendar from "./components/MealsCalendar.vue";
 import MealsLibrary from "./components/MealsLibrary.vue";
 import MealsModal from "./components/MealsModal.vue";
+import AiMealReview from "./components/AiMealReview.vue";
 
 const props = defineProps({
   state: { type: Object, default: () => ({}) },
   isAdmin: Boolean,
 });
 const emit = defineEmits(["refresh", "message"]);
+
+/** AI 安全审查面板开关。 */
+const aiReviewOpen = ref(false);
 
 const {
   tab,
@@ -55,27 +60,36 @@ const {
         <h1 tabindex="-1" data-dialog-fallback>膳食管理</h1>
         <p>用心搭配每一餐，让营养与关怀相伴。</p>
       </div>
-      <button
-        v-if="isAdmin"
-        class="primary"
-        @click="
-          open(
-            tab === 'calendar'
-              ? 'meal'
-              : tab === 'foods'
-                ? 'food'
-                : 'preference',
-          )
-        "
-      >
-        <Plus :size="17" />{{
-          tab === "calendar"
-            ? "安排膳食"
-            : tab === "foods"
-              ? "新增食品"
-              : "新增饮食档案"
-        }}
-      </button>
+      <div class="heading-actions">
+        <button
+          v-if="isAdmin && tab === 'calendar'"
+          class="ai-btn"
+          @click="aiReviewOpen = !aiReviewOpen"
+        >
+          <Sparkles :size="17" />AI 安全审查
+        </button>
+        <button
+          v-if="isAdmin"
+          class="primary"
+          @click="
+            open(
+              tab === 'calendar'
+                ? 'meal'
+                : tab === 'foods'
+                  ? 'food'
+                  : 'preference',
+            )
+          "
+        >
+          <Plus :size="17" />{{
+            tab === "calendar"
+              ? "安排膳食"
+              : tab === "foods"
+                ? "新增食品"
+                : "新增饮食档案"
+          }}
+        </button>
+      </div>
     </div>
 
     <!-- 顶部统计卡片 -->
@@ -155,6 +169,13 @@ const {
       />
     </section>
 
+    <!-- AI 膳食安全审查面板（仅管理员、膳食日历页签下可用） -->
+    <AiMealReview
+      v-if="aiReviewOpen && tab === 'calendar'"
+      @changed="emit('refresh')"
+      @close="aiReviewOpen = false"
+    />
+
     <!-- 新增 / 编辑弹窗 与 删除确认弹窗 -->
     <MealsModal
       :modal="modal"
@@ -177,6 +198,27 @@ const {
 </template>
 
 <style scoped>
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.heading-actions .ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fdf3e7;
+  color: #b07a3d;
+  border: 1px solid #f0d9b8;
+  border-radius: 9px;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.heading-actions .ai-btn:hover {
+  background: #fae9d4;
+}
 .meal-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
