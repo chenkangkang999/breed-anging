@@ -3,11 +3,17 @@
  * AI 膳食安全审查面板：展示忌口冲突告警与 AI 替代建议，支持一键替换。
  * 挂载于膳食管理模块（仅管理员），通过 useAiMeal 与后端 /api/ai/meals 交互。
  */
+import { onMounted } from "vue";
 import { ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-vue-next";
 import { useAiMeal } from "../composables/useAiMeal";
 
 const emit = defineEmits(["changed", "close"]);
 const { busy, result, today, mealTypes, review, replace, syncTags } = useAiMeal();
+
+/** 打开面板时滚动到可视区域，保证点击按钮后立刻看到反馈。 */
+onMounted(() => {
+  document.querySelector(".ai-meal-review")?.scrollIntoView({ behavior: "smooth" });
+});
 
 /** 未替换的冲突数。 */
 const pending = () =>
@@ -83,7 +89,8 @@ const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`
     <!-- 未开始审查时的引导文案 -->
     <div v-else class="review-body">
       <p class="hint">
-        点击「开始审查」，AI 会读取在住长者的饮食偏好档案，检查 {{ today }}三餐的每一道菜是否触碰忌口红线（清真、低糖、软食、少盐、忌辛辣、忌油腻）。
+        点击「开始审查」，AI 会读取在住长者的饮食偏好档案，检查 {{ today }}三餐的每一道菜是否触碰忌口红线（清真、低糖、软食、少盐、忌辛辣、忌油腻）。<br />
+        新增长者偏好或新食品后，下次审查会<strong>自动</strong>为它们抽取标签；修改过已有偏好，请点「同步标签」刷新后再审查。
       </p>
     </div>
   </section>
@@ -160,6 +167,10 @@ button.small {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* 冲突较多时限制高度、内部滚动，避免把下方内容挤得太远 */
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 .conflict-card {
   display: flex;

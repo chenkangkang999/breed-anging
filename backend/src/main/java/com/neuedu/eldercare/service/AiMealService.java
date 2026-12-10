@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,12 +67,44 @@ public class AiMealService {
 
     // ---------- 标签同步 ----------
 
-    /** 重建长者忌口标签与食品属性标签（仅管理员）。 */
+    /**
+     * 增量同步标签：只为「没有任何标签」的在住客户与食品调用 LLM 补抽。
+     * 已有标签的记录不动（改过偏好的客户请用 {@link #syncTags} 全量重建）。
+     *
+     * @return 是否补抽了新标签
+     */
+    private boolean syncMissingTags() {
+        Set<Long> taggedFoods = new LinkedHashSet<>();
+        for (Map<String, Object> r : tags.allFoodTags()) taggedFoods.add(number(r.get("foodId")));
+        Set<Long> taggedCustomers = new LinkedHashSet<>();
+        for (Map<String, Object> r : tags.allDietTags()) taggedCustomers.add(number(r.get("customerId")));
+
+        Set<Long> missingFoods = new LinkedHashSet<>();
+        for (Map<String, Object> f : db.all("foods"))
+            if (!taggedFoods.contains(number(f.get("id")))) missingFoods.add(number(f.get("id")));
+        Set<Long> missingCustomers = new LinkedHashSet<>();
+        for (Map<String, Object> c : db.findBy("customers", "status", "在住"))
+            if (!taggedCustomers.contains(number(c.get("id")))) missingCustomers.add(number(c.get("id")));
+
+        List<Map<String, Object>> dietRows = extractDietTags(missingCustomers);
+        List<Map<String, Object>> foodRows = extractFoodTags(missingFoods);
+        if (dietRows.isEmpty() && foodRows.isEmpty()) return false;
+        List<Map<String, Object>> d = dietRows, f = foodRows;
+        db.mutate(
+                () -> {
+                    for (Map<String, Object> r : d) db.insert("diet_tags", r);
+                    for (Map<String, Object> r : f) db.insert("food_tags", r);
+                    return null;
+                });
+        return true;
+    }
+
+    /** 重建长者忌口标签与食品属性标签（仅管理员，全量覆盖）。 */
     public Object syncTags(Map<String, Object> user) {
         AccountService.adminOnly(user);
         // LLM 调用放事务外执行，避免网络请求长时间占用数据库事务
-        List<Map<String, Object>> dietRows = extractDietTags();
-        List<Map<String, Object>> foodRows = extractFoodTags();
+        List<Map<String, Object>> dietRows = extractDietTags(Set.of());
+        List<Map<String, Object>> foodRows = extractFoodTags(Set.of());
         db.mutate(
                 () -> {
                     tags.replaceDietTags(dietRows);
@@ -81,17 +114,24 @@ public class AiMealService {
         return map("message", "标签已同步", "dietTags", dietRows.size(), "foodTags", foodRows.size());
     }
 
-    /** LLM 从长者饮食偏好文本中抽取忌口标签。 */
-    private List<Map<String, Object>> extractDietTags() {
+    /**
+     * LLM 从长者饮食偏好文本中抽取忌口标签。
+     *
+     * @param onlyCustomerIds 只处理这些客户；传空集合表示处理全部在住客户
+     */
+    private List<Map<String, Object>> extractDietTags(Set<Long> onlyCustomerIds) {
         List<Map<String, Object>> customers = new ArrayList<>();
         for (Map<String, Object> c : db.findBy("customers", "status", "在住")) {
+            long id = number(c.get("id"));
+            if (!onlyCustomerIds.isEmpty() && !onlyCustomerIds.contains(id)) continue;
             Map<String, Object> p =
-                    db.findBy("preferences", "customerId", c.get("id")).stream().findFirst().orElse(Map.of());
+                    db.findBy("preferences", "customerId", id).stream().findFirst().orElse(Map.of());
             customers.add(
                     map(
-                            "id", number(c.get("id")),
+                            "id", id,
                             "preferences", text(p.get("preferences")) + " " + text(p.get("attention")) + " " + text(p.get("remark"))));
         }
+        if (customers.isEmpty()) return List.of();
         String system =
                 "你是养老机构的膳食安全助手。请从每位长者的饮食偏好文本中抽取忌口标签。"
                         + "只允许使用词表：" + String.join("、", DIET_TAGS) + "。"
@@ -100,37 +140,53 @@ public class AiMealService {
         String user = jsonValueString(map("customers", customers));
         JsonNode root = parseLlmJson(deepSeek.chat(system, user, true));
         List<Map<String, Object>> rows = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
         for (JsonNode n : root.path("customers")) {
             long customerId = n.path("id").asLong();
             for (JsonNode t : n.path("tags"))
-                if (t.isTextual() && DIET_TAGS.contains(t.asText()))
+                if (t.isTextual() && DIET_TAGS.contains(t.asText()) && seen.add(customerId + ":" + t.asText()))
                     rows.add(map("customerId", customerId, "tag", t.asText()));
         }
         return rows;
     }
 
-    /** LLM 给膳食库打属性标签（清真标签由 isHalal 字段本地判定）。 */
-    private List<Map<String, Object>> extractFoodTags() {
+    /**
+     * LLM 给膳食库打属性标签（清真标签由 isHalal 字段本地判定）。
+     *
+     * @param onlyFoodIds 只处理这些食品；传空集合表示处理全部食品
+     */
+    private List<Map<String, Object>> extractFoodTags(Set<Long> onlyFoodIds) {
         List<Map<String, Object>> foods = new ArrayList<>();
-        for (Map<String, Object> f : db.all("foods"))
-            foods.add(map("id", number(f.get("id")), "name", text(f.get("foodName")), "type", text(f.get("foodType"))));
-        String system =
-                "你是养老机构的膳食安全助手。请给每道菜打属性标签。"
-                        + "只允许使用词表：" + String.join("、", FOOD_TAGS) + "。"
-                        + "没有匹配的标签则输出空数组。只输出 JSON，格式："
-                        + "{\"foods\":[{\"id\":1,\"tags\":[\"高糖\",\"坚硬\"]}]}";
-        String user = jsonValueString(map("foods", foods));
-        JsonNode root = parseLlmJson(deepSeek.chat(system, user, true));
+        for (Map<String, Object> f : db.all("foods")) {
+            long id = number(f.get("id"));
+            if (!onlyFoodIds.isEmpty() && !onlyFoodIds.contains(id)) continue;
+            foods.add(map("id", id, "name", text(f.get("foodName")), "type", text(f.get("foodType"))));
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (JsonNode n : root.path("foods")) {
-            long foodId = n.path("id").asLong();
-            for (JsonNode t : n.path("tags"))
-                if (t.isTextual() && FOOD_TAGS.contains(t.asText()))
-                    rows.add(map("foodId", foodId, "tag", t.asText()));
+        if (!foods.isEmpty()) {
+            String system =
+                    "你是养老机构的膳食安全助手。请给每道菜打属性标签。"
+                            + "只允许使用词表：" + String.join("、", FOOD_TAGS) + "。"
+                            + "没有匹配的标签则输出空数组。只输出 JSON，格式："
+                            + "{\"foods\":[{\"id\":1,\"tags\":[\"高糖\",\"坚硬\"]}]}";
+            String user = jsonValueString(map("foods", foods));
+            JsonNode root = parseLlmJson(deepSeek.chat(system, user, true));
+            Set<String> seen = new LinkedHashSet<>();
+            for (JsonNode n : root.path("foods")) {
+                long foodId = n.path("id").asLong();
+                for (JsonNode t : n.path("tags"))
+                    if (t.isTextual() && FOOD_TAGS.contains(t.asText()) && seen.add(foodId + ":" + t.asText()))
+                        rows.add(map("foodId", foodId, "tag", t.asText()));
+            }
         }
         // 本地规则兜底：isHalal=1 的菜强制打上「清真」，避免 LLM 漏标
+        Set<String> seen = new LinkedHashSet<>();
+        for (Map<String, Object> r : rows) seen.add(number(r.get("foodId")) + ":" + text(r.get("tag")));
         for (Map<String, Object> f : db.all("foods"))
-            if (number(f.get("isHalal")) == 1) rows.add(map("foodId", number(f.get("id")), "tag", "清真"));
+            if ((onlyFoodIds.isEmpty() || onlyFoodIds.contains(number(f.get("id"))))
+                    && number(f.get("isHalal")) == 1
+                    && seen.add(number(f.get("id")) + ":清真"))
+                rows.add(map("foodId", number(f.get("id")), "tag", "清真"));
         return rows;
     }
 
@@ -141,11 +197,9 @@ public class AiMealService {
         AccountService.adminOnly(user);
         if (!Set.of("周一", "周二", "周三", "周四", "周五", "周六", "周日").contains(weekDay))
             throw new ApiException(400, "星期不合法");
-        boolean synced = false;
-        if (tags.allFoodTags().isEmpty() || tags.allDietTags().isEmpty()) {
-            syncTags(user);
-            synced = true;
-        }
+        // 增量同步：只为「还没有标签」的在住客户与食品补抽标签，
+        // 新增的长者偏好 / 新食品在下次审查时自动生效
+        boolean synced = syncMissingTags();
 
         // 标签索引：foodId -> 标签集合，customerId -> 标签集合
         Map<Long, List<String>> foodTagIndex = new LinkedHashMap<>();

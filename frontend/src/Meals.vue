@@ -169,7 +169,7 @@ const {
       />
     </section>
 
-    <!-- AI 膳食安全审查面板（仅管理员、膳食日历页签下可用） -->
+    <!-- AI 膳食安全审查面板：位于页签下方，打开时自动滚动到面板（仅管理员、膳食日历页签下可用） -->
     <AiMealReview
       v-if="aiReviewOpen && tab === 'calendar'"
       @changed="emit('refresh')"
