@@ -11,12 +11,18 @@ const cache = new Map();
 export function useOutingRisk() {
   const busy = ref(false);
 
-  /** 获取单条申请的风险结果（未评审时后端自动计算，含 LLM 建议）。 */
+  /** 获取单条申请的风险结果（未评审时后端自动计算，含 LLM 建议）。45 秒超时兜底，防止后端异常时界面无限等待。 */
   async function riskOf(id) {
     if (cache.has(id)) return cache.get(id);
-    const r = await api(`/ai/outings/${id}/risk`);
-    cache.set(id, r);
-    return r;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const r = await api(`/ai/outings/${id}/risk`, "GET", undefined, ctrl.signal);
+      cache.set(id, r);
+      return r;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** 批量拉取待审批（auditStatus=0）申请的风险结果，单条失败不阻塞其余。 */

@@ -155,7 +155,8 @@ public class OutingRiskService {
     private Map<String, Object> toApi(Map<String, Object> row) {
         return map(
                 "outingId", number(row.get("outingId")),
-                "riskScore", number(row.get("riskScore")),
+                // riskScore 落库为小数（如 100.0），必须用 decimal 解析，不能走 number()
+                "riskScore", Math.round(decimal(row.get("riskScore"))),
                 "riskLevel", text(row.get("riskLevel")),
                 "aiSuggestion", text(row.get("aiSuggestion")),
                 "createdAt", text(row.get("createdAt")));

@@ -95,6 +95,16 @@
                 </div>
                 <p class="risk-advice">{{ approvalRisk.aiSuggestion }}</p>
               </template>
+              <p v-else-if="riskError" class="risk-error">
+                {{ riskError }}
+                <button
+                  type="button"
+                  class="risk-retry"
+                  @click="loadRisk(modal.row.id)"
+                >
+                  重试
+                </button>
+              </p>
               <p v-else class="risk-loading">
                 <LoaderCircle :size="14" class="spin" />
                 AI 正在评估外出风险…
@@ -434,14 +444,27 @@ const { riskOf, levelText } = useOutingRisk();
 
 /** 审批弹窗打开外出申请时，自动拉取 AI 风险评审结果。 */
 const approvalRisk = ref(null);
+/** 风险评审请求失败时的提示（失败不阻塞人工审批）。 */
+const riskError = ref("");
+
+/** 拉取指定外出申请的 AI 风险评审；失败时展示提示并可重试。 */
+async function loadRisk(id) {
+  riskError.value = "";
+  try {
+    approvalRisk.value = await riskOf(id);
+  } catch {
+    approvalRisk.value = null;
+    riskError.value = "AI 评估暂时不可用（服务未就绪或网络超时），可稍后重试，或直接人工审批。";
+  }
+}
+
 watch(
   () => modal.value,
   (m) => {
     approvalRisk.value = null;
+    riskError.value = "";
     if (m?.kind === "approval" && m?.collection === "outings" && m?.row?.id)
-      riskOf(m.row.id)
-        .then((r) => (approvalRisk.value = r))
-        .catch(() => {});
+      loadRisk(m.row.id);
   },
 );
 </script>
@@ -501,6 +524,24 @@ watch(
   display: flex;
   align-items: center;
   gap: 7px;
+}
+.ai-risk-box .risk-error {
+  font-size: 12.5px;
+  color: #b04343;
+  line-height: 1.6;
+}
+.ai-risk-box .risk-retry {
+  margin-left: 8px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: #506e59;
+  background: #fff;
+  border: 1px solid #c9d9cb;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ai-risk-box .risk-retry:hover {
+  border-color: #9db79f;
 }
 .spin {
   animation: risk-spin 0.9s linear infinite;
