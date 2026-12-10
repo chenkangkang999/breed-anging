@@ -4,6 +4,8 @@ import static com.neuedu.eldercare.dao.Database.map;
 
 import com.neuedu.eldercare.ApiException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,6 +19,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     /** 处理业务异常，返回对应状态码与中文提示。 */
     @ExceptionHandler(ApiException.class)
@@ -33,9 +37,10 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(map("message", "请求参数格式不正确"));
     }
 
-    /** 处理数据库冲突 / 字段超限，统一返回 409。 */
+    /** 处理数据库冲突 / 字段超限，统一返回 409（详细堆栈记入日志，便于排查）。 */
     @ExceptionHandler(DataAccessException.class)
     ResponseEntity<?> database(DataAccessException e) {
+        log.error("数据库写入冲突或字段超限", e);
         return ResponseEntity.status(409).body(map("message", "数据发生冲突或输入超出字段限制，请刷新后重试"));
     }
 }
