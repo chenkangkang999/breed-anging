@@ -320,6 +320,11 @@ async function saveApproval(row, data, collection) {
   await api(`/${collection}/${row.id}/approve`, "POST", data);
 }
 
+/** 提交外出 / 退住申请（健康管家或管理员；新申请提交后由管理员审批）。 */
+async function saveApply(row, data, collection) {
+  await api(`/${collection}`, "POST", data);
+}
+
 /** 登记外出客户回院。 */
 async function saveReturn(row, data) {
   await api(`/outings/${row.id}/return`, "POST", data);
@@ -336,6 +341,8 @@ export const SAVE_ACTIONS = {
   record: saveRecord,
   approval: saveApproval,
   return: saveReturn,
+  outings: saveApply,
+  checkouts: saveApply,
   customers: saveEntity,
   careItems: saveEntity,
   careLevels: saveEntity,
