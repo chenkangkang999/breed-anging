@@ -8,11 +8,14 @@ import { ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-vue-next";
 import { useAiMeal } from "../composables/useAiMeal";
 
 const emit = defineEmits(["changed", "close"]);
-const { busy, result, today, mealTypes, review, replace, syncTags } = useAiMeal();
+const { busy, result, today, mealTypes, review, replace, syncTags } =
+  useAiMeal();
 
 /** 打开面板时滚动到可视区域，保证点击按钮后立刻看到反馈。 */
 onMounted(() => {
-  document.querySelector(".ai-meal-review")?.scrollIntoView({ behavior: "smooth" });
+  document
+    .querySelector(".ai-meal-review")
+    ?.scrollIntoView({ behavior: "smooth" });
 });
 
 /** 未替换的冲突数。 */
@@ -26,22 +29,41 @@ async function doReplace(conflict) {
 }
 
 /** 冲突卡片内展示的忌口与菜品标签对照文案。 */
-const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`;
+const mealExplanations = {
+  清真: "这位长者需要吃清真餐，这道菜含猪肉。",
+  低糖: "这位长者需要少吃糖，这道菜的糖分较多。",
+  软食: "这位长者需要吃软一点的食物，这道菜偏硬。",
+  少盐: "这位长者需要少吃盐，这道菜偏咸。",
+  忌辛辣: "这位长者不吃辣，这道菜有辣味。",
+  忌油腻: "这位长者需要吃清淡些，这道菜比较油。",
+};
+const mealExplanation = (c) =>
+  mealExplanations[c.dietTag] || "这道菜可能不合适，请核对长者的饮食要求。";
 </script>
 
 <template>
   <section class="ai-meal-review panel">
     <header class="review-head">
       <div>
-        <h2><Sparkles :size="18" />AI 膳食安全审查</h2>
-        <p>自动对照 {{ today }}排餐与在住长者的忌口标签，揪出安全隐患</p>
+        <h2><Sparkles :size="18" />AI 菜单检查</h2>
+        <p>
+          看看今天（{{ today }}）的菜是否合适。换菜会更改这顿饭的公用菜单。
+        </p>
       </div>
       <div class="review-actions">
-        <button class="ghost small" :disabled="busy" @click="syncTags">同步标签</button>
-        <button class="primary small" :disabled="busy" @click="review(today)">
-          {{ busy ? "AI 分析中…" : "开始审查" }}
+        <button class="ghost small" :disabled="busy" @click="syncTags">
+          更新饮食要求
         </button>
-        <button class="icon-btn" title="关闭" @click="emit('close')"><X :size="16" /></button>
+        <button
+          class="primary small"
+          :disabled="busy"
+          @click="review(today)"
+        >
+          {{ busy ? "正在检查，请稍等…" : "开始检查" }}
+        </button>
+        <button class="icon-btn" title="关闭" @click="emit('close')">
+          <X :size="16" />
+        </button>
       </div>
     </header>
 
@@ -53,7 +75,11 @@ const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`
         role="status"
       >
         <ShieldCheck :size="20" />
-        {{ result.conflicts.length ? "所有冲突已处理，排餐安全" : `${result.weekDay}排餐与全体在住长者忌口无冲突` }}
+        {{
+          result.conflicts.length
+            ? "菜已换好，可以再检查一次。"
+            : `暂时没有发现${result.weekDay}的菜和长者的饮食要求有不合适的地方。`
+        }}
       </p>
       <ul v-else class="conflict-list">
         <li
@@ -65,10 +91,10 @@ const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`
           <div class="conflict-main">
             <p class="conflict-title">
               <strong>{{ c.customerName }}</strong
-              >（{{ c.roomNo || "未安排房间" }}） · {{ mealTypes[c.mealType] || "" }}
-              · {{ c.foodName }}
+              >（{{ c.roomNo || "未安排房间" }}） ·
+              {{ mealTypes[c.mealType] || "" }} · {{ c.foodName }}
             </p>
-            <p class="conflict-tag">{{ tagText(c) }}</p>
+            <p class="conflict-tag">{{ mealExplanation(c) }}</p>
             <p v-if="c.reason" class="conflict-advice">
               <Sparkles :size="14" />{{ c.reason }}
             </p>
@@ -79,9 +105,9 @@ const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`
             :disabled="busy"
             @click="doReplace(c)"
           >
-            一键替换
+            换成建议的菜
           </button>
-          <span v-else class="no-suggest">暂无合适替代</span>
+          <span v-else class="no-suggest">暂时没有合适的建议</span>
         </li>
       </ul>
     </div>
@@ -89,8 +115,8 @@ const tagText = (c) => `忌口「${c.dietTag}」 × 菜品含「${c.foodTag}」`
     <!-- 未开始审查时的引导文案 -->
     <div v-else class="review-body">
       <p class="hint">
-        点击「开始审查」，AI 会读取在住长者的饮食偏好档案，检查 {{ today }}三餐的每一道菜是否触碰忌口红线（清真、低糖、软食、少盐、忌辛辣、忌油腻）。<br />
-        新增长者偏好或新食品后，下次审查会<strong>自动</strong>为它们抽取标签；修改过已有偏好，请点「同步标签」刷新后再审查。
+        点「开始检查」，助手会对照长者不能吃的东西，看看今天的菜哪些需要留心。<br />
+        如果刚改过长者的饮食要求，先点「更新饮食要求」，再检查菜单。
       </p>
     </div>
   </section>

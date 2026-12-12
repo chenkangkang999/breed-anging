@@ -50,3 +50,15 @@
 - `DELETE /outings/{id}`、`DELETE /checkouts/{id}` 仅待审申请可撤回；管家仅可撤自己创建的申请。
 
 实现包含服务器字段白名单/角色检查、日期次序、空床校验、余量校验、停用及到期校验、审批状态约束、事务联动、密码哈希。前端显示增强字段请通过ID关联，API返回原始字段。
+
+## AI 接口
+
+以下接口都使用登录令牌，管理员和健康管家均可使用。请求成功时返回 `{answer, source}`。
+
+| 接口 | 请求字段 | 返回来源 |
+|---|---|---|
+| `POST /ai/service-chat` | `question` 最多 240 字符。可以附带 `history`（最近最多 4 条消息），每条含 `role`（`user` 或 `assistant`）和 `content`（最多 600 字符）。 | `ai` 为 DeepSeek，`knowledge-base` 为本地知识库。 |
+| `POST /ai/shift-draft` | `completed`、`pending`、`attention` 均为 0–999 的整数。`note` 可省略，最多 160 字符，填写匿名事项。 | `ai` 为 DeepSeek，`template` 为本地模板。 |
+| `POST /ai/workbench/activity-plan` | `text` 为活动主题与已确认的安排，最多 300 字符。 | `ai` 或 `template`。 |
+| `POST /ai/workbench/family-notice` | `text` 为准备通知家属的公开信息，最多 300 字符。 | `ai` 或 `template`。 |
+| `POST /ai/workbench/operation-guide` | `text` 为系统操作问题，最多 300 字符。服务端从会话判断角色。 | `ai` 或 `knowledge-base`。 |

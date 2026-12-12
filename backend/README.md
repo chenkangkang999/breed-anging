@@ -34,11 +34,17 @@ CREATE DATABASE eldercare CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 java -jar target/eldercare.jar --spring.profiles.active=mysql
 ```
 
-MySQL 配置文件为 `src/main/resources/application-mysql.properties`。应用负责自动建表与首次初始化，字段见 `schema.sql`，接口见 `API.md`。自动化测试使用 H2。另在隔离的 MySQL 8.0.43 实例验证了首次建表、入住、调床、护理扣减、外出回院、退住和重复膳食校验。使用 `mysqldump` 将测试库备份后恢复到另一个测试库，并核对了客户、护理记录和审计记录的数量。
+MySQL 配置文件为 `src/main/resources/application-mysql.properties`。应用负责自动建表与首次初始化，核心表字段见 `schema.sql`，完整建表与升级逻辑见 `dao/SchemaInitializer.java`，接口见 `API.md`。自动化测试使用 H2。另在隔离的 MySQL 8.0.43 实例验证了首次建表、入住、调床、护理扣减、外出回院、退住和重复膳食校验。使用 `mysqldump` 将测试库备份后恢复到另一个测试库，并核对了客户、护理记录和审计记录的数量。
 
 ## 业务与权限
 
-`Database.java`提供表结构、字段白名单、参数化SQL、事务及演示数据；`EldercareService.java`处理业务校验；`ApiController.java`提供接口与CORS。
+后端按业务拆成三层。
+
+- `controller/` 接收 HTTP 请求，校验登录并调用对应的业务层。
+- `service/` 处理入住、床位、护理、审批和膳食等业务规则。
+- `dao/` 负责读写数据库。这里的 `Database.java` 封装参数化 SQL 和事务，`SchemaInitializer.java` 初始化和升级表结构，`DemoDataSeeder.java` 准备演示数据。
+
+跨域配置位于 `config/WebConfig.java`。院务问答和护理交班草稿共用 DeepSeek 客户端，本地答复来源和请求字段见 [API.md](API.md)。
 
 管理员可维护全部业务和审批；健康管家仅可读取自己的服务对象、提交/撤回本人申请、登记回院及录入自己客户的护理记录。后端独立检查权限，不依赖前端隐藏菜单。护理数量、服务到期及项目状态、日期次序、重复购买、空床占用等均由后端校验。调床、审批床态变化、护理记录和余量扣减在同一数据库事务中完成。
 

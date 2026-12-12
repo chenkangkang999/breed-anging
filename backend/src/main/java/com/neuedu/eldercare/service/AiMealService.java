@@ -22,22 +22,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * AI 膳食安全审查服务：用 DeepSeek 把长者忌口与食品属性抽取成标签，
- * 再用规则比对每日排餐，揪出「忌口 vs 菜品」冲突并给出替代建议。
+ * AI 膳食安全审查服务：用 DeepSeek 把长者忌口与食品属性抽取成标签， 再用规则比对每日排餐，揪出「忌口 vs 菜品」冲突并给出替代建议。
  *
  * <p>三层设计（答辩可讲）：
+ *
  * <ol>
- *   <li>LLM 结构化抽取：饮食偏好文本 -> 忌口标签，膳食库 -> 属性标签；</li>
- *   <li>本地规则比对：忌口标签与食品标签按冲突对照表匹配，秒级、可解释；</li>
- *   <li>LLM 生成建议：冲突说明与替代菜品推荐。</li>
+ *   <li>LLM 结构化抽取：饮食偏好文本 -> 忌口标签，膳食库 -> 属性标签；
+ *   <li>本地规则比对：忌口标签与食品标签按冲突对照表匹配，秒级、可解释；
+ *   <li>LLM 生成建议：冲突说明与替代菜品推荐。
  * </ol>
  */
 @Service
 public class AiMealService {
 
     /** 长者忌口标签词表（LLM 只允许输出这些词，保证规则可解释）。 */
-    private static final List<String> DIET_TAGS =
-            List.of("清真", "低糖", "软食", "少盐", "忌辛辣", "忌油腻");
+    private static final List<String> DIET_TAGS = List.of("清真", "低糖", "软食", "少盐", "忌辛辣", "忌油腻");
 
     /** 食品属性标签词表（清真由 isHalal 字段本地判定，不交给 LLM）。 */
     private static final List<String> FOOD_TAGS =
@@ -68,8 +67,7 @@ public class AiMealService {
     // ---------- 标签同步 ----------
 
     /**
-     * 增量同步标签：只为「没有任何标签」的在住客户与食品调用 LLM 补抽。
-     * 已有标签的记录不动（改过偏好的客户请用 {@link #syncTags} 全量重建）。
+     * 增量同步标签：只为「没有任何标签」的在住客户与食品调用 LLM 补抽。 已有标签的记录不动（改过偏好的客户请用 {@link #syncTags} 全量重建）。
      *
      * @return 是否补抽了新标签
      */
@@ -77,23 +75,26 @@ public class AiMealService {
         Set<Long> taggedFoods = new LinkedHashSet<>();
         for (Map<String, Object> r : tags.allFoodTags()) taggedFoods.add(number(r.get("foodId")));
         Set<Long> taggedCustomers = new LinkedHashSet<>();
-        for (Map<String, Object> r : tags.allDietTags()) taggedCustomers.add(number(r.get("customerId")));
+        for (Map<String, Object> r : tags.allDietTags())
+            taggedCustomers.add(number(r.get("customerId")));
 
         Set<Long> missingFoods = new LinkedHashSet<>();
         for (Map<String, Object> f : db.all("foods"))
             if (!taggedFoods.contains(number(f.get("id")))) missingFoods.add(number(f.get("id")));
         Set<Long> missingCustomers = new LinkedHashSet<>();
         for (Map<String, Object> c : db.findBy("customers", "status", "在住"))
-            if (!taggedCustomers.contains(number(c.get("id")))) missingCustomers.add(number(c.get("id")));
+            if (!taggedCustomers.contains(number(c.get("id"))))
+                missingCustomers.add(number(c.get("id")));
 
-        List<Map<String, Object>> dietRows = extractDietTags(missingCustomers);
-        List<Map<String, Object>> foodRows = extractFoodTags(missingFoods);
+        List<Map<String, Object>> dietRows =
+                missingCustomers.isEmpty() ? List.of() : extractDietTags(missingCustomers);
+        List<Map<String, Object>> foodRows =
+                missingFoods.isEmpty() ? List.of() : extractFoodTags(missingFoods);
         if (dietRows.isEmpty() && foodRows.isEmpty()) return false;
-        List<Map<String, Object>> d = dietRows, f = foodRows;
         db.mutate(
                 () -> {
-                    for (Map<String, Object> r : d) db.insert("diet_tags", r);
-                    for (Map<String, Object> r : f) db.insert("food_tags", r);
+                    for (Map<String, Object> row : dietRows) db.insert("diet_tags", row);
+                    for (Map<String, Object> row : foodRows) db.insert("food_tags", row);
                     return null;
                 });
         return true;
@@ -111,7 +112,7 @@ public class AiMealService {
                     tags.replaceFoodTags(foodRows);
                     return null;
                 });
-        return map("message", "标签已同步", "dietTags", dietRows.size(), "foodTags", foodRows.size());
+        return map("message", "饮食要求已更新", "dietTags", dietRows.size(), "foodTags", foodRows.size());
     }
 
     /**
@@ -125,16 +126,26 @@ public class AiMealService {
             long id = number(c.get("id"));
             if (!onlyCustomerIds.isEmpty() && !onlyCustomerIds.contains(id)) continue;
             Map<String, Object> p =
-                    db.findBy("preferences", "customerId", id).stream().findFirst().orElse(Map.of());
+                    db.findBy("preferences", "customerId", id).stream()
+                            .findFirst()
+                            .orElse(Map.of());
             customers.add(
                     map(
-                            "id", id,
-                            "preferences", text(p.get("preferences")) + " " + text(p.get("attention")) + " " + text(p.get("remark"))));
+                            "id",
+                            id,
+                            "preferences",
+                            text(p.get("preferences"))
+                                    + " "
+                                    + text(p.get("attention"))
+                                    + " "
+                                    + text(p.get("remark"))));
         }
         if (customers.isEmpty()) return List.of();
         String system =
                 "你是养老机构的膳食安全助手。请从每位长者的饮食偏好文本中抽取忌口标签。"
-                        + "只允许使用词表：" + String.join("、", DIET_TAGS) + "。"
+                        + "只允许使用词表："
+                        + String.join("、", DIET_TAGS)
+                        + "。"
                         + "文本中没有对应忌口则输出空数组。只输出 JSON，格式："
                         + "{\"customers\":[{\"id\":1,\"tags\":[\"低糖\",\"软食\"]}]}";
         String user = jsonValueString(map("customers", customers));
@@ -144,7 +155,9 @@ public class AiMealService {
         for (JsonNode n : root.path("customers")) {
             long customerId = n.path("id").asLong();
             for (JsonNode t : n.path("tags"))
-                if (t.isTextual() && DIET_TAGS.contains(t.asText()) && seen.add(customerId + ":" + t.asText()))
+                if (t.isTextual()
+                        && DIET_TAGS.contains(t.asText())
+                        && seen.add(customerId + ":" + t.asText()))
                     rows.add(map("customerId", customerId, "tag", t.asText()));
         }
         return rows;
@@ -160,13 +173,22 @@ public class AiMealService {
         for (Map<String, Object> f : db.all("foods")) {
             long id = number(f.get("id"));
             if (!onlyFoodIds.isEmpty() && !onlyFoodIds.contains(id)) continue;
-            foods.add(map("id", id, "name", text(f.get("foodName")), "type", text(f.get("foodType"))));
+            foods.add(
+                    map(
+                            "id",
+                            id,
+                            "name",
+                            text(f.get("foodName")),
+                            "type",
+                            text(f.get("foodType"))));
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         if (!foods.isEmpty()) {
             String system =
                     "你是养老机构的膳食安全助手。请给每道菜打属性标签。"
-                            + "只允许使用词表：" + String.join("、", FOOD_TAGS) + "。"
+                            + "只允许使用词表："
+                            + String.join("、", FOOD_TAGS)
+                            + "。"
                             + "没有匹配的标签则输出空数组。只输出 JSON，格式："
                             + "{\"foods\":[{\"id\":1,\"tags\":[\"高糖\",\"坚硬\"]}]}";
             String user = jsonValueString(map("foods", foods));
@@ -175,13 +197,16 @@ public class AiMealService {
             for (JsonNode n : root.path("foods")) {
                 long foodId = n.path("id").asLong();
                 for (JsonNode t : n.path("tags"))
-                    if (t.isTextual() && FOOD_TAGS.contains(t.asText()) && seen.add(foodId + ":" + t.asText()))
+                    if (t.isTextual()
+                            && FOOD_TAGS.contains(t.asText())
+                            && seen.add(foodId + ":" + t.asText()))
                         rows.add(map("foodId", foodId, "tag", t.asText()));
             }
         }
         // 本地规则兜底：isHalal=1 的菜强制打上「清真」，避免 LLM 漏标
         Set<String> seen = new LinkedHashSet<>();
-        for (Map<String, Object> r : rows) seen.add(number(r.get("foodId")) + ":" + text(r.get("tag")));
+        for (Map<String, Object> r : rows)
+            seen.add(number(r.get("foodId")) + ":" + text(r.get("tag")));
         for (Map<String, Object> f : db.all("foods"))
             if ((onlyFoodIds.isEmpty() || onlyFoodIds.contains(number(f.get("id"))))
                     && number(f.get("isHalal")) == 1
@@ -196,7 +221,7 @@ public class AiMealService {
     public Map<String, Object> review(Map<String, Object> user, String weekDay) {
         AccountService.adminOnly(user);
         if (!Set.of("周一", "周二", "周三", "周四", "周五", "周六", "周日").contains(weekDay))
-            throw new ApiException(400, "星期不合法");
+            throw new ApiException(400, "请选择周一到周日中的一天");
         // 增量同步：只为「还没有标签」的在住客户与食品补抽标签，
         // 新增的长者偏好 / 新食品在下次审查时自动生效
         boolean synced = syncMissingTags();
@@ -215,7 +240,9 @@ public class AiMealService {
         // 在住长者索引：id -> {姓名, 房号}
         Map<Long, Map<String, Object>> customers = new LinkedHashMap<>();
         for (Map<String, Object> c : db.findBy("customers", "status", "在住"))
-            customers.put(number(c.get("id")), map("name", text(c.get("customerName")), "roomNo", text(c.get("roomNo"))));
+            customers.put(
+                    number(c.get("id")),
+                    map("name", text(c.get("customerName")), "roomNo", text(c.get("roomNo"))));
 
         // 规则比对：当日每餐 × 每位在住长者的忌口
         List<Map<String, Object>> conflicts = new ArrayList<>();
@@ -252,12 +279,19 @@ public class AiMealService {
         if (!conflicts.isEmpty()) {
             List<Map<String, Object>> foodList = new ArrayList<>();
             for (Map<String, Object> f : db.all("foods"))
-                foodList.add(map("id", number(f.get("id")), "name", text(f.get("foodName")), "tags", foodTagIndex.getOrDefault(number(f.get("id")), List.of())));
+                foodList.add(
+                        map(
+                                "id",
+                                number(f.get("id")),
+                                "name",
+                                text(f.get("foodName")),
+                                "tags",
+                                foodTagIndex.getOrDefault(number(f.get("id")), List.of())));
             String system =
-                    "你是养老机构的膳食营养师。请为每个冲突推荐一道替代食品。"
-                            + "替代食品必须从给定的食品列表中选择（用 id 表示），且不能与对应长者的忌口标签冲突。"
-                            + "没有合适的替代则 suggestFoodId 为 0。只输出 JSON，格式："
-                            + "{\"conflicts\":[{\"mealId\":5,\"suggestFoodId\":3,\"reason\":\"山药小米粥清淡软烂，符合低糖忌口\"}]}";
+                    "你是养老机构的菜单助手。请为每项不适合的菜推荐一道可以换的菜。只从给出的食品列表里选（用 id"
+                        + " 表示），推荐的菜要符合对应长者的饮食要求。理由只写一句让长者听得懂的话。找不到合适的菜时，suggestFoodId 写 0。只输出"
+                        + " JSON，格式："
+                        + "{\"conflicts\":[{\"mealId\":5,\"suggestFoodId\":3,\"reason\":\"山药小米粥糖少，煮得也软。\"}]}";
             String prompt = jsonValueString(map("foods", foodList, "conflicts", conflicts));
             JsonNode root = parseLlmJson(deepSeek.chat(system, prompt, true));
             Map<Long, JsonNode> byMealId = new LinkedHashMap<>();
@@ -265,7 +299,7 @@ public class AiMealService {
             for (Map<String, Object> c : conflicts) {
                 JsonNode n = byMealId.get(number(c.get("mealId")));
                 c.put("suggestFoodId", n == null ? 0 : n.path("suggestFoodId").asLong());
-                c.put("reason", n == null ? "暂无合适替代" : n.path("reason").asText(""));
+                c.put("reason", n == null ? "暂时没找到合适的菜" : n.path("reason").asText(""));
             }
         }
         return map("weekDay", weekDay, "synced", synced, "conflicts", conflicts);
@@ -274,22 +308,29 @@ public class AiMealService {
     /** 一键替换冲突菜品（同天同餐不允许重复安排同一食品）。 */
     public Object replaceMeal(Map<String, Object> user, long mealId, long newFoodId) {
         AccountService.adminOnly(user);
-        return db.mutate(() -> {
-            db.lockRow("meals", mealId);
-            Map<String, Object> meal = db.get("meals", mealId);
-            db.get("foods", newFoodId);
-            require(
-                    db.all("meals").stream()
-                            .noneMatch(
-                                    m ->
-                                            number(m.get("id")) != mealId
-                                                    && number(m.get("foodId")) == newFoodId
-                                                    && text(m.get("weekDay")).equals(text(meal.get("weekDay")))
-                                                    && number(m.get("mealType")) == number(meal.get("mealType"))),
-                    "该餐次已安排此食品");
-            db.update("meals", mealId, map("foodId", newFoodId));
-            return map("message", "已替换");
-        });
+        return db.mutate(
+                () -> {
+                    db.lockRow("meals", mealId);
+                    Map<String, Object> meal = db.get("meals", mealId);
+                    db.get("foods", newFoodId);
+                    require(
+                            db.all("meals").stream()
+                                    .noneMatch(
+                                            m ->
+                                                    number(m.get("id")) != mealId
+                                                            && number(m.get("foodId")) == newFoodId
+                                                            && text(m.get("weekDay"))
+                                                                    .equals(
+                                                                            text(
+                                                                                    meal.get(
+                                                                                            "weekDay")))
+                                                            && number(m.get("mealType"))
+                                                                    == number(
+                                                                            meal.get("mealType"))),
+                            "这顿饭已经有这道菜了");
+                    db.update("meals", mealId, map("foodId", newFoodId));
+                    return map("message", "已替换");
+                });
     }
 
     // ---------- 工具方法 ----------

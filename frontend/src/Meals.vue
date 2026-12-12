@@ -5,7 +5,14 @@
  * 日历 / 食品库与偏好列表 / 弹窗分别拆分为子组件。
  */
 import { ref } from "vue";
-import { CalendarDays, Carrot, Heart, Leaf, Plus, Sparkles } from "lucide-vue-next";
+import {
+  CalendarDays,
+  Carrot,
+  Heart,
+  Leaf,
+  Plus,
+  Sparkles,
+} from "lucide-vue-next";
 import vReveal from "./revealOnScroll.js";
 import { useMeals } from "./composables/useMeals";
 import MealsCalendar from "./components/MealsCalendar.vue";
@@ -66,7 +73,7 @@ const {
           class="ai-btn"
           @click="aiReviewOpen = !aiReviewOpen"
         >
-          <Sparkles :size="17" />AI 安全审查
+          <Sparkles :size="17" />检查菜单
         </button>
         <button
           v-if="isAdmin"

@@ -219,7 +219,10 @@
   <section class="panel quick-panel" aria-labelledby="quick-services-title">
     <div class="panel-header">
       <h3 id="quick-services-title">常用服务</h3>
-      <span>高效处理每一天的工作</span>
+      <div class="quick-tools">
+        <AiServiceChat />
+        <span>高效处理每一天的工作</span>
+      </div>
       <CareScene class="quick-header-art" variant="reading" />
     </div>
     <div class="quick-grid">
@@ -367,6 +370,7 @@ import {
 } from "lucide-vue-next";
 import DashboardHero from "../DashboardHero.vue";
 import CareScene from "../CareScene.vue";
+import AiServiceChat from "./AiServiceChat.vue";
 import vReveal from "../revealOnScroll.js";
 import { useAppState } from "../composables/useAppState";
 import { useOverview } from "../composables/useOverview";
@@ -391,6 +395,32 @@ const { customerName, itemName, serviceStatus } = useLookup();
 </script>
 
 <style scoped>
+.quick-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-end: 128px;
+  white-space: nowrap;
+}
+
+.quick-tools > span {
+  color: #637568;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .quick-tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-inline-end: 0;
+  }
+
+  .quick-tools > span {
+    font-size: 10px;
+  }
+}
+
 .occupancy-note {
   text-align: center;
   font-size: 11px;

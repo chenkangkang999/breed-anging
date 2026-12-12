@@ -17,6 +17,7 @@ import Meals from "./Meals.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppTopbar from "./components/AppTopbar.vue";
 import DashboardView from "./components/DashboardView.vue";
+import FloatingAssistant from "./components/FloatingAssistant.vue";
 import PayView from "./components/PayView.vue";
 import RecordsView from "./components/RecordsView.vue";
 import ModalHost from "./components/ModalHost.vue";
@@ -142,6 +143,7 @@ onUnmounted(() => {
           >以专业守护，让颐养有温度
         </footer>
       </main>
+      <FloatingAssistant v-if="!loginTransition" />
     </div>
   </div>
 

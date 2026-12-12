@@ -128,6 +128,7 @@
         >
           <Download :size="16" />
         </button>
+        <AiShiftDraft v-if="tab === 'careRecords' || tab === 'daily'" :key="tab" />
       </form>
       <div
         v-if="['services', 'customerCare', 'daily'].includes(tab)"
@@ -207,20 +208,6 @@
                     </button>
                   </template>
                   <template v-else-if="['outings', 'checkouts'].includes(tab)">
-                    <span
-                      v-if="
-                        tab === 'outings' &&
-                        Number(row.auditStatus) === 0 &&
-                        get(row.id)
-                      "
-                      class="risk-badge"
-                      :class="get(row.id).riskLevel.toLowerCase()"
-                      :title="get(row.id).aiSuggestion"
-                      @click="showAdvice(row)"
-                    >
-                      {{ levelText(get(row.id)) }}
-                      {{ get(row.id).riskScore }}
-                    </span>
                     <button
                       class="link"
                       @click="open('application', row, { collection: tab })"
@@ -423,16 +410,14 @@
  * 页面骨架由 config.js 的 tables 元数据驱动；床位模块额外渲染平面图。
  */
 import { Search, Download, Info, ChevronLeft, ChevronRight } from "lucide-vue-next";
-import { watch } from "vue";
 import CareScene from "../CareScene.vue";
+import AiShiftDraft from "./AiShiftDraft.vue";
 import BedsMapView from "./BedsMapView.vue";
 import vReveal from "../revealOnScroll.js";
 import { useAppState } from "../composables/useAppState";
 import { go, changeTab } from "../composables/useNavigation";
 import { useRecords } from "../composables/useRecords";
 import { useLookup } from "../composables/useLookup";
-import { useOutingRisk } from "../composables/useOutingRisk";
-import { message } from "../composables/useApi";
 import { open, askDelete, detail } from "../composables/useModal";
 
 const {
@@ -463,23 +448,6 @@ const {
   exportRows,
 } = useRecords();
 const { moduleGuides, value, badgeKeys, badgeClass } = useLookup();
-const { loadAll, get, levelText } = useOutingRisk();
-
-/** 切到「外出登记」页签时，自动拉取待审批申请的 AI 风险评审结果。 */
-watch(
-  [tab, pageRows],
-  () => {
-    if (tab.value === "outings" && pageRows.value?.length)
-      loadAll(pageRows.value);
-  },
-  { immediate: true },
-);
-
-/** 点击风险徽标弹出 AI 建议。 */
-const showAdvice = (row) => {
-  const r = get(row.id);
-  if (r?.aiSuggestion) message(r.aiSuggestion);
-};
 </script>
 
 <style scoped>
@@ -506,29 +474,4 @@ const showAdvice = (row) => {
   max-width: 420px;
 }
 
-/* AI 外出风险徽标（低危/中危/高危） */
-.risk-badge {
-  display: inline-block;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 550;
-  cursor: pointer;
-  margin-right: 10px;
-}
-.risk-badge.low {
-  background: #eaf5ec;
-  color: #3f7a4e;
-  border: 1px solid #cde5d2;
-}
-.risk-badge.mid {
-  background: #fdf3e0;
-  color: #a6762c;
-  border: 1px solid #f0d9ae;
-}
-.risk-badge.high {
-  background: #fdeaea;
-  color: #b04343;
-  border: 1px solid #f2c9c9;
-}
 </style>

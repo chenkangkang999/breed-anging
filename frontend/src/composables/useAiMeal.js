@@ -25,7 +25,7 @@ export function useAiMeal() {
       result.value = await api("/ai/meals/review", "POST", { weekDay });
       return result.value;
     } catch (e) {
-      message(e.message, true);
+      message("暂时无法检查菜单，请稍后再试。", true);
       throw e;
     } finally {
       busy.value = false;
@@ -41,9 +41,14 @@ export function useAiMeal() {
         foodId: conflict.suggestFoodId,
       });
       conflict.replaced = true;
-      message("冲突菜品已替换，膳食日历已更新");
+      message("菜已换好，菜单已更新。");
     } catch (e) {
-      message(e.message, true);
+      message(
+        /已安排|已添加|重复/.test(e.message)
+          ? "这顿饭已经有这道菜了，请换一种。"
+          : "暂时换不了菜，请稍后再试。",
+        true,
+      );
     } finally {
       busy.value = false;
     }
@@ -54,9 +59,9 @@ export function useAiMeal() {
     busy.value = true;
     try {
       await api("/ai/meals/sync-tags", "POST");
-      message("标签已重新同步");
-    } catch (e) {
-      message(e.message, true);
+      message("饮食要求已更新，可以检查菜单了。");
+    } catch {
+      message("暂时无法更新饮食要求，请稍后再试。", true);
     } finally {
       busy.value = false;
     }
