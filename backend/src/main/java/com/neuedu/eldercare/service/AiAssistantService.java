@@ -124,11 +124,13 @@ public class AiAssistantService {
     public Reply serviceChat(Map<String, Object> user, ChatRequest request) {
         String question = validateText(request.question(), "问题", QUESTION_LIMIT);
         require(!question.isBlank(), "请输入想问的问题");
+        // 未指定角色按前台客服处理；角色决定客服人设与可见业务入口
         String role = request.role() == null ? "reception" : request.role();
         String system = AiServiceDesk.instructions(role) + FAQ_PROMPT;
         String userId = conversationKey(user, role);
         List<ChatMessage> history = validatedHistory(request.history());
 
+        // 实时业务数据优先：空床数、今日护理数、菜单直接从数据库查，不进大模型
         Reply live = desk.lookup(user, question, history);
         if (live != null) return live;
 
@@ -205,6 +207,7 @@ public class AiAssistantService {
         return role.equals("reception") ? id : id + ":" + role;
     }
 
+    /** 重新开始：清空当前账号在指定角色下的服务端短期记忆。 */
     public void resetChat(Map<String, Object> user, String role) {
         AiServiceDesk.instructions(role);
         memory.clearHistory(conversationKey(user, role));

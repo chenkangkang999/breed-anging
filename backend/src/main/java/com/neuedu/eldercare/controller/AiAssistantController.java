@@ -33,6 +33,7 @@ public class AiAssistantController {
         return assistant.serviceChat(user, request);
     }
 
+    /** 重新开始：清空当前账号在指定角色下的服务端对话记忆（Redis 短期记忆）。 */
     @PostMapping("/service-chat/{role}/reset")
     Map<String, Boolean> resetChat(
             @RequestHeader(value = "Authorization", required = false) String auth,

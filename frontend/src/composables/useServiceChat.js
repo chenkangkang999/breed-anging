@@ -2,6 +2,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { user } from "./useAppState";
 
 // 工作台和悬浮窗共用一份聊天。这里只把角色选择留在这台电脑上。
+// 三种客服角色的定义：id 与后端角色一致，name 用于界面展示，prompts 是首问快捷入口
 export const assistants = [
   {
     id: "reception",
@@ -27,10 +28,12 @@ export const assistants = [
   },
 ];
 
+// 当前选中的角色，默认前台客服；上次选择按账号存在 localStorage
 export const role = ref("reception");
 export const assistant = computed(() =>
   assistants.find((item) => item.id === role.value),
 );
+// 按角色分开保存对话线程：切换角色互不串扰，页面刷新后清空
 const threads = reactive({});
 export const messages = computed({
   get: () => threads[role.value] || [],
@@ -40,6 +43,7 @@ export const messages = computed({
 });
 export const busy = ref(false);
 
+// 登录账号变化时：清空所有线程，并恢复该账号上次选过的角色
 watch(
   () => user.value?.id,
   (id) => {
@@ -52,6 +56,7 @@ watch(
   { immediate: true, flush: "sync" },
 );
 
+// 切换角色：回答中不允许切换；选中结果写入 localStorage 供下次登录恢复
 export function chooseRole(id) {
   if (busy.value) return;
   role.value = id;

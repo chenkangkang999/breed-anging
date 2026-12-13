@@ -19,6 +19,7 @@
         : { title: '问问颐养中心', onClose: close }
     "
   >
+    <!-- 客服角色切换：前台客服 / 护理助手 / 膳食助手，各角色对话记录互不干扰 -->
     <div class="chat-roles" role="group" aria-label="AI 角色设置">
       <button
         v-for="item in assistants"
@@ -33,6 +34,7 @@
     </div>
     <p class="chat-hint">{{ assistant.hint }}</p>
 
+    <!-- 首问快捷提问：按当前角色展示常见问题，点击即可直接发送 -->
     <div v-if="!messages.length" class="chat-prompts" aria-label="常见问题">
       <button
         v-for="prompt in assistant.prompts"
@@ -66,6 +68,7 @@
         <small v-if="message.source" class="chat-source">
           {{ sourceLabels[message.source] }}
         </small>
+        <!-- 回答来自某个业务页面时，提供一键跳转到该页面的按钮 -->
         <button
           v-if="message.target"
           type="button"
@@ -147,12 +150,14 @@ const transcript = ref(null);
 const questionField = ref(null);
 let activeRequest;
 
+// 关闭弹窗：中断未完成请求，避免迟到的回答串进新对话
 function close() {
   activeRequest?.abort();
   error.value = "";
   visible.value = false;
 }
 
+// 切换客服角色：清空输入框并把对话区滚到最新一条
 function switchRole(id) {
   chooseRole(id);
   error.value = "";
@@ -160,6 +165,7 @@ function switchRole(id) {
   nextTick(scrollToLast);
 }
 
+// 把对话列表滚到底部，保证最新回答可见
 function scrollToLast() {
   if (transcript.value)
     transcript.value.scrollTop = transcript.value.scrollHeight;
@@ -175,12 +181,14 @@ function findPage(name) {
   }
 }
 
+// 一键跳转：关闭弹窗、通知父页面，并导航到目标业务页面
 function openPage(target) {
   close();
   emit("navigate");
   go(...target);
 }
 
+// 重新开始：调用后端清掉该角色的服务端短期记忆，再清空本地对话
 async function reset() {
   if (busy.value) return;
   busy.value = true;
@@ -206,6 +214,7 @@ async function reset() {
   }
 }
 
+// 发送问题：只带最近 4 条历史（每条截断到 600 字），提交给后端 AI 接口
 async function ask(prompt = question.value) {
   const text = prompt.trim();
   if (busy.value || !text) return;
@@ -227,6 +236,7 @@ async function ask(prompt = question.value) {
     );
     if (request.signal.aborted) return;
 
+    // 回答入列：带来源标记；若后端给了业务页面，生成“打开页面”跳转
     messages.value = [
       ...messages.value.slice(-10),
       { role: "user", content: text },
@@ -250,6 +260,7 @@ async function ask(prompt = question.value) {
   }
 }
 
+// 打开时先滚到底部；组件销毁时中断未完成请求
 onMounted(scrollToLast);
 onBeforeUnmount(() => activeRequest?.abort());
 </script>
