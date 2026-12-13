@@ -53,11 +53,12 @@
 
 ## AI 接口
 
-以下接口都使用登录令牌，管理员和健康管家均可使用。请求成功时返回 `{answer, source}`。
+以下接口都使用登录令牌，管理员和健康管家均可使用。问答和草稿接口返回 `{answer, source, page}`。有可用业务入口时，`page` 为当前账号可打开的菜单或页签名称。
 
 | 接口 | 请求字段 | 返回来源 |
 |---|---|---|
-| `POST /ai/service-chat` | `question` 最多 240 字符。可以附带 `history`（最近最多 4 条消息），每条含 `role`（`user` 或 `assistant`）和 `content`（最多 600 字符）。 | `ai` 为 DeepSeek，`knowledge-base` 为本地知识库。 |
+| `POST /ai/service-chat` | `role` 可选 `reception`（默认前台）、`nursing`（护理）、`meals`（膳食），只决定答复方式。登录账号决定权限。`question` 最多 240 字符。可以附带 `history`（最近最多 4 条消息），每条含 `role`（`user` 或 `assistant`）和 `content`（最多 600 字符）。 | `ai` 为 DeepSeek，`knowledge-base` 为院内资料，`system` 为本地业务查询和提示。 |
+| `POST /ai/service-chat/{role}/reset` | 选定当前助手，清空当前账号在该助手下的近期聊天。 | 返回 `{"ok": true}`。 |
 | `POST /ai/shift-draft` | `completed`、`pending`、`attention` 均为 0–999 的整数。`note` 可省略，最多 160 字符，填写匿名事项。 | `ai` 为 DeepSeek，`template` 为本地模板。 |
 | `POST /ai/workbench/activity-plan` | `text` 为活动主题与已确认的安排，最多 300 字符。 | `ai` 或 `template`。 |
 | `POST /ai/workbench/family-notice` | `text` 为准备通知家属的公开信息，最多 300 字符。 | `ai` 或 `template`。 |
@@ -75,6 +76,6 @@
 
 ### AI 记忆（实训3）
 
-- 短期记忆：每轮问答按用户存入 Redis（AOF 持久化），保留最近 12 条、7 天过期，后端重启不丢。
+- 短期记忆：模型问答按登录用户与助手角色存入 Redis（AOF 持久化），保留最近 12 条、7 天过期，后端重启不丢。
 - 长期记忆：DeepSeek 从对话中抽取稳定事实（忌口/习惯/约定等），向量化后写入 Qdrant（集合 `eldercare_memories`），提问时按语义召回注入提示词。
 - 向量化：本地 bge-small-zh-v1.5 服务（`ai/embedding_server.py`，端口 8001，512 维）；Docker 编排见 `docker/docker-compose.yml`（Redis + Qdrant，数据落盘）。

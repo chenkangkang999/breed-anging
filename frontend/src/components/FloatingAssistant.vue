@@ -43,7 +43,7 @@
         </div>
 
         <div ref="panelBody" class="assistant-body">
-          <AiServiceChat v-if="modeId === 'chat'" embedded />
+          <AiServiceChat v-if="modeId === 'chat'" embedded @navigate="close" />
           <AiShiftDraft v-else-if="modeId === 'shift'" embedded />
 
           <template v-else>
@@ -122,9 +122,7 @@
                   <Copy :size="15" aria-hidden="true" />
                   复制结果
                 </button>
-                <span class="assistant-note" role="status">{{
-                  notice
-                }}</span>
+                <span class="assistant-note" role="status">{{ notice }}</span>
               </div>
             </div>
           </template>
@@ -174,7 +172,7 @@ import AiServiceChat from "./AiServiceChat.vue";
 import AiShiftDraft from "./AiShiftDraft.vue";
 
 const modes = [
-  { id: "chat", title: "问一问", label: "问一问", icon: MessageCircle },
+  { id: "chat", title: "智能客服", label: "智能客服", icon: MessageCircle },
   {
     id: "shift",
     title: "护理交班草稿",

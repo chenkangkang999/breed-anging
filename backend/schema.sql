@@ -155,6 +155,18 @@ CREATE TABLE IF NOT EXISTS ec_preferences (
 );
 
 -- Additive bootstrap metadata. Database.initialize checks metadata before creating indexes.
+CREATE TABLE IF NOT EXISTS ec_pay_orders (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_no VARCHAR(255),
+  subject VARCHAR(255),
+  status VARCHAR(255),
+  trade_no VARCHAR(255),
+  created_at VARCHAR(255),
+  paid_at VARCHAR(255),
+  user_id BIGINT,
+  amount DECIMAL(12,2)
+);
+
 CREATE TABLE IF NOT EXISTS ec_schema_migrations (
   version VARCHAR(64) PRIMARY KEY,
   description VARCHAR(255),
@@ -169,6 +181,7 @@ CREATE TABLE IF NOT EXISTS ec_integrity_locks (
 -- Fresh-schema index definitions. Existing databases are migrated by Database.java,
 -- which leaves legacy meal duplicates intact and records PENDING_REVIEW instead
 -- of executing the meal unique-index DDL until an explicit cleanup is completed.
+CREATE UNIQUE INDEX ec_pay_order_no_idx ON ec_pay_orders(order_no);
 CREATE UNIQUE INDEX ec_username_idx ON ec_users(username);
 CREATE UNIQUE INDEX ec_service_idx ON ec_services(customer_id,item_id);
 CREATE UNIQUE INDEX ec_level_item_idx ON ec_level_items(level_id,item_id);

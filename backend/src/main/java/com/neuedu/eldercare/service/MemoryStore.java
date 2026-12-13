@@ -87,6 +87,16 @@ public class MemoryStore {
         }
     }
 
+    /** 只清理当前账号、当前助手的近期聊天。 */
+    public void clearHistory(String userId) {
+        if (!on()) return;
+        try {
+            redis.delete(chatKey(userId));
+        } catch (Exception e) {
+            log.warn("近期聊天暂时无法清理，网页仍可重新开始");
+        }
+    }
+
     /** 追加一轮对话，只保留最近 N 条，并设置保留天数（AOF 已落盘，重启不丢）。 */
     public void remember(String userId, String role, String content) {
         if (!on()) {

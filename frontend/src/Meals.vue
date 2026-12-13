@@ -42,6 +42,7 @@ const {
   today,
   weekStats,
   pageCount,
+  rows,
   shownRows,
   modalTitle,
   open,
@@ -150,6 +151,7 @@ const {
         v-else
         :tab="tab"
         :types="types"
+        :total-rows="rows.length"
         :shown-rows="shownRows"
         :meals="meals"
         :customers="customers"

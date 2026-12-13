@@ -33,6 +33,14 @@ public class AiAssistantController {
         return assistant.serviceChat(user, request);
     }
 
+    @PostMapping("/service-chat/{role}/reset")
+    Map<String, Boolean> resetChat(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String role) {
+        assistant.resetChat(accounts.current(auth), role);
+        return Map.of("ok", true);
+    }
+
     @PostMapping("/shift-draft")
     AiAssistantService.Reply shiftDraft(
             @RequestHeader(value = "Authorization", required = false) String auth,

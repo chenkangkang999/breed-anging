@@ -21,6 +21,7 @@ import com.neuedu.eldercare.service.AiAssistantService.ChatRequest;
 import com.neuedu.eldercare.service.AiAssistantService.Reply;
 import com.neuedu.eldercare.service.AiAssistantService.ShiftRequest;
 import com.neuedu.eldercare.service.AiAssistantService.WorkbenchRequest;
+import com.neuedu.eldercare.service.AiServiceDesk;
 import com.neuedu.eldercare.service.KnowledgeStore;
 import com.neuedu.eldercare.service.KnowledgeStore.Hit;
 import com.neuedu.eldercare.service.MemoryStore;
@@ -36,11 +37,26 @@ class AiAssistantServiceTest {
     private final MemoryStore memory = mock(MemoryStore.class);
     private final KnowledgeStore knowledge = mock(KnowledgeStore.class);
     private final AiAssistantService assistant =
-            new AiAssistantService(deepSeek, memory, knowledge, new ObjectMapper());
+            new AiAssistantService(
+                    deepSeek, memory, knowledge, new ObjectMapper(), mock(AiServiceDesk.class));
     private static final Map<String, Object> USER = Map.of("role", "ADMIN", "id", 1);
 
     private Reply chat(String question, List<ChatMessage> history) {
         return assistant.serviceChat(USER, new ChatRequest(question, history));
+    }
+
+    @Test
+    void rolesUseDifferentPromptsAndSeparateConversations() {
+        when(deepSeek.configured()).thenReturn(true);
+        when(deepSeek.reply(anyString(), anyList())).thenReturn("到护理管理里查询。");
+        var reply = assistant.serviceChat(USER, new ChatRequest("护理记录在哪？", List.of(), "nursing"));
+        assertThat(reply.page()).isEqualTo("护理记录");
+        verify(deepSeek).reply(contains("你是护理助手"), anyList());
+        verify(memory).history("1:nursing");
+        assistant.resetChat(USER, "meals");
+        verify(memory).clearHistory("1:meals");
+        assertThatThrownBy(() -> assistant.serviceChat(USER, new ChatRequest("你好", null, "ADMIN")))
+                .isInstanceOf(ApiException.class);
     }
 
     @Test

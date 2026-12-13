@@ -19,13 +19,23 @@
         : { title: '问问颐养中心', onClose: close }
     "
   >
-    <p class="chat-hint">
-      入住要带什么、家属怎么来看望、吃饭有忌口怎么办，都可以问。请不要填姓名或电话。
-    </p>
+    <div class="chat-roles" role="group" aria-label="AI 角色设置">
+      <button
+        v-for="item in assistants"
+        :key="item.id"
+        type="button"
+        :aria-pressed="role === item.id"
+        :disabled="busy"
+        @click="switchRole(item.id)"
+      >
+        {{ item.name }}
+      </button>
+    </div>
+    <p class="chat-hint">{{ assistant.hint }}</p>
 
     <div v-if="!messages.length" class="chat-prompts" aria-label="常见问题">
       <button
-        v-for="prompt in prompts"
+        v-for="prompt in assistant.prompts"
         :key="prompt"
         class="secondary"
         type="button"
@@ -50,12 +60,20 @@
         :class="{ 'chat-sent': message.role === 'user' }"
       >
         <strong class="chat-speaker">
-          {{ message.role === "user" ? "我" : "院务助手" }}
+          {{ message.role === "user" ? "我" : assistant.name }}
         </strong>
         <p>{{ message.content }}</p>
         <small v-if="message.source" class="chat-source">
-          {{ message.source === "ai" ? "助手回答" : "中心常见问题" }}
+          {{ sourceLabels[message.source] }}
         </small>
+        <button
+          v-if="message.target"
+          type="button"
+          class="link chat-jump"
+          @click="openPage(message.target)"
+        >
+          打开{{ message.page }} <ArrowRight :size="15" aria-hidden="true" />
+        </button>
       </li>
     </ol>
 
@@ -72,7 +90,7 @@
           v-model="question"
           type="text"
           maxlength="240"
-          placeholder="例如：入住时需要带什么？"
+          :placeholder="assistant.prompts[0]"
           data-dialog-initial
           :readonly="busy"
         />
@@ -85,6 +103,7 @@
         发送
       </button>
     </form>
+    <p class="chat-privacy">请勿填写姓名、电话或证件号码。</p>
     <button
       v-if="messages.length"
       class="link chat-reset"
@@ -98,22 +117,31 @@
 </template>
 
 <script setup>
-import { MessageCircle } from "lucide-vue-next";
-import { nextTick, onBeforeUnmount, ref } from "vue";
+import { ArrowRight, MessageCircle } from "lucide-vue-next";
+import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../composables/useApi";
+import { go } from "../composables/useNavigation";
+import { visibleNav, tabsFor } from "../composables/useAppState";
+import {
+  role,
+  assistants,
+  assistant,
+  chooseRole,
+  messages,
+  busy,
+} from "../composables/useServiceChat";
 import AiAssistantDialog from "./AiAssistantDialog.vue";
 
 defineProps({ embedded: Boolean });
 
-const prompts = [
-  "入住需要准备哪些材料？",
-  "家属来探望，要先问清楚什么？",
-  "老人有忌口，应该告诉谁？",
-];
+const emit = defineEmits(["navigate"]);
+const sourceLabels = {
+  ai: "助手回答",
+  system: "来自院内系统",
+  "knowledge-base": "中心常见问题",
+};
 const visible = ref(false);
 const question = ref("");
-const messages = ref([]);
-const busy = ref(false);
 const error = ref("");
 const transcript = ref(null);
 const questionField = ref(null);
@@ -125,11 +153,57 @@ function close() {
   visible.value = false;
 }
 
-function reset() {
-  messages.value = [];
-  question.value = "";
+function switchRole(id) {
+  chooseRole(id);
   error.value = "";
-  questionField.value?.focus();
+  question.value = "";
+  nextTick(scrollToLast);
+}
+
+function scrollToLast() {
+  if (transcript.value)
+    transcript.value.scrollTop = transcript.value.scrollHeight;
+}
+
+// 只接受现有菜单里当前账号能打开的页面。
+function findPage(name) {
+  if (!name) return;
+  for (const section of visibleNav.value) {
+    if (section.name === name) return [section.id];
+    const tab = tabsFor(section.id).find((item) => item[1] === name);
+    if (tab) return [section.id, tab[0]];
+  }
+}
+
+function openPage(target) {
+  close();
+  emit("navigate");
+  go(...target);
+}
+
+async function reset() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  const request = new AbortController();
+  activeRequest = request;
+  try {
+    await api(
+      "/ai/service-chat/" + role.value + "/reset",
+      "POST",
+      {},
+      request.signal,
+    );
+    if (request.signal.aborted) return;
+    messages.value = [];
+    question.value = "";
+    questionField.value?.focus();
+  } catch (failure) {
+    if (!request.signal.aborted) error.value = failure.message;
+  } finally {
+    busy.value = false;
+    activeRequest = undefined;
+  }
 }
 
 async function ask(prompt = question.value) {
@@ -145,10 +219,10 @@ async function ask(prompt = question.value) {
   error.value = "";
 
   try {
-    const { answer, source } = await api(
+    const { answer, source, page } = await api(
       "/ai/service-chat",
       "POST",
-      { question: text, history },
+      { question: text, history, role: role.value },
       request.signal,
     );
     if (request.signal.aborted) return;
@@ -156,12 +230,17 @@ async function ask(prompt = question.value) {
     messages.value = [
       ...messages.value.slice(-10),
       { role: "user", content: text },
-      { role: "assistant", content: answer, source },
+      {
+        role: "assistant",
+        content: answer,
+        source,
+        page,
+        target: findPage(page),
+      },
     ];
     question.value = "";
     await nextTick();
-    if (transcript.value)
-      transcript.value.scrollTop = transcript.value.scrollHeight;
+    scrollToLast();
     questionField.value?.focus({ preventScroll: true });
   } catch (failure) {
     if (!request.signal.aborted) error.value = failure.message;
@@ -171,10 +250,44 @@ async function ask(prompt = question.value) {
   }
 }
 
+onMounted(scrollToLast);
 onBeforeUnmount(() => activeRequest?.abort());
 </script>
 
 <style scoped>
+.chat-roles {
+  display: flex;
+  padding: 4px;
+  gap: 3px;
+  background: #edf3e9;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.chat-roles button {
+  flex: 1;
+  border: none;
+  border-radius: 9px;
+  padding: 9px 0;
+  background: transparent;
+  color: #486750;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.chat-roles button[aria-pressed="true"] {
+  color: #185d45;
+  background: white;
+  font-weight: 600;
+  box-shadow: 0 1px 5px #254f3419;
+}
+.chat-privacy {
+  margin: 8px 0 0;
+  color: #627666;
+  font-size: 13px;
+}
+.chat-jump {
+  padding: 6px 0 0;
+  font-size: 14px;
+}
 .chat-trigger {
   display: inline-flex;
   align-items: center;
@@ -199,7 +312,7 @@ onBeforeUnmount(() => activeRequest?.abort());
 
 .chat-prompts .secondary {
   padding: 7px 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .chat-log {
@@ -281,7 +394,7 @@ onBeforeUnmount(() => activeRequest?.abort());
   margin: 8px 0 0 -8px;
 }
 .chat-embedded .chat-log {
-  max-height: min(27vh, 210px);
+  max-height: min(31vh, 260px);
 }
 
 .chat-embedded input {

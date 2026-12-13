@@ -13,10 +13,7 @@ import org.springframework.http.*;
 import java.time.*;
 import java.util.*;
 
-/**
- * 业务流程集成测试：通过真实 HTTP 请求覆盖核心业务，运行在独立内存库上，
- * 绝不触碰演示数据文件。
- */
+/** 业务流程集成测试：通过真实 HTTP 请求覆盖核心业务，运行在独立内存库上， 绝不触碰演示数据文件。 */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -58,6 +55,57 @@ class WorkflowIntegrationTest {
                 .filter(r -> number(r.get("id")) == id)
                 .findFirst()
                 .orElseThrow();
+    }
+
+    @Test
+    void customerServiceUsesTheSignedInAccountForLiveQueries() {
+        String admin = login("admin", "Admin@123");
+        String care = login("care", "Care@123");
+        String path = "/ai/service-chat";
+        var bedQuestion = map("question", "现在有几张空床？", "role", "reception");
+        var beds = ok("POST", path, bedQuestion, admin);
+        long count =
+                rows(ok("GET", "/state", null, admin), "beds").stream()
+                        .filter(bed -> "空闲".equals(bed.get("status")))
+                        .count();
+        assertTrue(text(beds.get("answer")).contains(count + " 张空床"));
+        assertEquals("床位示意图", beds.get("page"));
+        assertNull(ok("POST", path, bedQuestion, care).get("page"));
+        assertEquals(401, request("POST", path, bedQuestion, null).getStatusCode().value());
+        assertEquals(
+                400,
+                request("POST", path, map("question", "空床", "role", "ADMIN"), care)
+                        .getStatusCode()
+                        .value());
+        for (String token : List.of(admin, care)) {
+            var state = ok("GET", "/state?includeCareRecords=false", null, token);
+            var records = ok("POST", path, map("question", "今天有几条护理记录？", "role", "nursing"), token);
+            assertEquals("护理记录", records.get("page"));
+            assertTrue(
+                    text(records.get("answer"))
+                            .contains(state.get("todayCareRecordCount") + " 条护理记录"));
+        }
+        var lunch = ok("POST", path, map("question", "周一午餐吃什么？", "role", "meals"), admin);
+        assertEquals("system", lunch.get("source"));
+        assertEquals("膳食管理", lunch.get("page"));
+        assertTrue(text(lunch.get("answer")).contains("周一的菜单\n午餐"));
+        var history = List.of(map("role", "assistant", "content", lunch.get("answer")));
+        var next =
+                ok(
+                        "POST",
+                        path,
+                        map("question", "那周二呢？", "history", history, "role", "meals"),
+                        admin);
+        assertEquals("system", next.get("source"));
+        assertTrue(text(next.get("answer")).startsWith("周二的菜单\n午餐"));
+        assertFalse(text(next.get("answer")).contains("早餐"));
+        var dinner =
+                ok(
+                        "POST",
+                        path,
+                        map("question", "那晚餐呢？", "history", history, "role", "meals"),
+                        admin);
+        assertTrue(text(dinner.get("answer")).startsWith("周一的菜单\n晚餐"));
     }
 
     /** 覆盖完整业务流程与权限：入住、调床、购买、护理、续费、外出、退住。 */

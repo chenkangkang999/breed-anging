@@ -163,7 +163,7 @@
     </div>
   </div>
   <div class="table-footer">
-    <span>共 {{ rows.length }} 条记录</span>
+    <span>共 {{ totalRows }} 条记录</span>
     <div class="pagination">
       <button :disabled="page <= 1" @click="page--">上一页</button
       ><span>{{ page }} / {{ pageCount }}</span
@@ -185,6 +185,7 @@ import vReveal from "../revealOnScroll.js";
 const props = defineProps({
   tab: { type: String, required: true },
   types: { type: Array, default: () => [] },
+  totalRows: { type: Number, required: true },
   shownRows: { type: Array, default: () => [] },
   meals: { type: Array, default: () => [] },
   customers: { type: Array, default: () => [] },
