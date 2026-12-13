@@ -2,8 +2,9 @@
 # 启动：docker compose up -d    停止：docker compose down
 services:
   # 短期记忆：Redis，AOF 持久化（appendonly），数据落盘到 ./redis-data
+  # 国内网络：镜像走 DaoCloud 加速（docker.m.daocloud.io），Docker Hub 直连不通时勿改回
   redis:
-    image: redis:7-alpine
+    image: docker.m.daocloud.io/library/redis:7-alpine
     container_name: eldercare-redis
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports:
@@ -14,7 +15,7 @@ services:
 
   # 长期记忆：Qdrant 向量库，数据落盘到 ./qdrant-storage
   qdrant:
-    image: qdrant/qdrant:latest
+    image: docker.m.daocloud.io/qdrant/qdrant:latest
     container_name: eldercare-qdrant
     ports:
       - "6333:6333"
