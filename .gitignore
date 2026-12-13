@@ -8,3 +8,8 @@ runtime/
 *.iml
 .env
 .env.*
+
+# AI 记忆系统（日志与容器数据不入库）
+ai/setup/*.log
+docker/redis-data/
+docker/qdrant-storage/

@@ -1,0 +1,24 @@
+# AI 记忆系统依赖（综合实训3）
+# 启动：docker compose up -d    停止：docker compose down
+services:
+  # 短期记忆：Redis，AOF 持久化（appendonly），数据落盘到 ./redis-data
+  redis:
+    image: redis:7-alpine
+    container_name: eldercare-redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./redis-data:/data
+    restart: unless-stopped
+
+  # 长期记忆：Qdrant 向量库，数据落盘到 ./qdrant-storage
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: eldercare-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ./qdrant-storage:/qdrant/storage
+    restart: unless-stopped

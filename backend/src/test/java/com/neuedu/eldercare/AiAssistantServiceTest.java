@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.DoubleNode;
 import com.fasterxml.jackson.databind.node.IntNode;
 import com.neuedu.eldercare.config.DeepSeekClient;
@@ -20,6 +21,7 @@ import com.neuedu.eldercare.service.AiAssistantService.ChatRequest;
 import com.neuedu.eldercare.service.AiAssistantService.Reply;
 import com.neuedu.eldercare.service.AiAssistantService.ShiftRequest;
 import com.neuedu.eldercare.service.AiAssistantService.WorkbenchRequest;
+import com.neuedu.eldercare.service.MemoryStore;
 
 import org.junit.jupiter.api.Test;
 
@@ -29,10 +31,13 @@ import java.util.Map;
 class AiAssistantServiceTest {
 
     private final DeepSeekClient deepSeek = mock(DeepSeekClient.class);
-    private final AiAssistantService assistant = new AiAssistantService(deepSeek);
+    private final MemoryStore memory = mock(MemoryStore.class);
+    private final AiAssistantService assistant =
+            new AiAssistantService(deepSeek, memory, new ObjectMapper());
+    private static final Map<String, Object> USER = Map.of("role", "ADMIN", "id", 1);
 
     private Reply chat(String question, List<ChatMessage> history) {
-        return assistant.serviceChat(new ChatRequest(question, history));
+        return assistant.serviceChat(USER, new ChatRequest(question, history));
     }
 
     @Test
@@ -88,6 +93,27 @@ class AiAssistantServiceTest {
                                                 "user",
                                                 "content",
                                                 "已完成事项：8 项\n待处理事项：2 项\n待交接提醒：1 项\n匿名备注：与前台核对待办"))));
+    }
+
+    @Test
+    void prefersServerMemoryOverClientHistoryAndRecallsLongTermFacts() {
+        when(deepSeek.configured()).thenReturn(true);
+        when(deepSeek.reply(anyString(), anyList())).thenReturn("好的，已经避开辣味菜品。");
+        when(memory.history("1"))
+                .thenReturn(
+                        List.of(
+                                Map.of("role", "user", "content", "我上次说过奶奶不吃辣"),
+                                Map.of("role", "assistant", "content", "已经记下啦")));
+        when(memory.recall("1", "奶奶今天能吃什么？")).thenReturn(List.of("奶奶不吃辣"));
+
+        Reply reply = chat("奶奶今天能吃什么？", List.of(new ChatMessage("user", "无关的旧话")));
+
+        assertThat(reply).isEqualTo(new Reply("好的，已经避开辣味菜品。", "ai"));
+        // 系统提示词里带上了长期记忆召回的事实
+        verify(deepSeek).reply(contains("不吃辣"), anyList());
+        // 本轮问答被写回 Redis 短期记忆
+        verify(memory).remember("1", "user", "奶奶今天能吃什么？");
+        verify(memory).remember("1", "assistant", "好的，已经避开辣味菜品。");
     }
 
     @Test

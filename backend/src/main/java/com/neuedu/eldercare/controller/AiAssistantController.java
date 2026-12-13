@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /** 院务问答、护理交班和工作台助手接口。 */
 @RestController
 @RequestMapping("/api/ai")
@@ -27,8 +29,8 @@ public class AiAssistantController {
     AiAssistantService.Reply serviceChat(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody AiAssistantService.ChatRequest request) {
-        accounts.current(auth);
-        return assistant.serviceChat(request);
+        Map<String, Object> user = accounts.current(auth);
+        return assistant.serviceChat(user, request);
     }
 
     @PostMapping("/shift-draft")
