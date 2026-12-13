@@ -19,8 +19,7 @@ import java.util.Map;
 /**
  * 本地 embedding 服务客户端。
  *
- * <p>对应 ai/embedding_server.py（bge-small-zh-v1.5，输出 512 维归一化向量），
- * 服务未启动时 embed 返回 null，由调用方自行降级。
+ * <p>对应 ai/embedding_server.py（bge-small-zh-v1.5，输出 512 维归一化向量）， 服务未启动时 embed 返回 null，由调用方自行降级。
  */
 public class EmbeddingClient {
 
@@ -64,7 +63,8 @@ public class EmbeddingClient {
                                     HttpRequest.BodyPublishers.ofString(
                                             json.writeValueAsString(Map.of("texts", texts))))
                             .build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response =
+                    http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
                 log.warn("embedding 服务返回 HTTP {}", response.statusCode());
                 return null;

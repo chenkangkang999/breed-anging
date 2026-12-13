@@ -151,8 +151,7 @@ public class AiAssistantService {
         }
         try {
             String raw =
-                    deepSeek
-                            .chat(FACT_PROMPT, "用户问题：" + question + "\n助手回答：" + answer, true)
+                    deepSeek.chat(FACT_PROMPT, "用户问题：" + question + "\n助手回答：" + answer, true)
                             .strip();
             JsonNode factsNode = json.readTree(raw).path("facts");
             if (!factsNode.isArray()) {
@@ -161,7 +160,9 @@ public class AiAssistantService {
             List<String> facts = new ArrayList<>();
             for (JsonNode node : factsNode) {
                 String fact = node.asText("").strip();
-                if (fact.isEmpty() || fact.length() > FACT_TEXT_LIMIT || CONTACT_OR_ID.matcher(fact).find()) {
+                if (fact.isEmpty()
+                        || fact.length() > FACT_TEXT_LIMIT
+                        || CONTACT_OR_ID.matcher(fact).find()) {
                     continue;
                 }
                 facts.add(fact);

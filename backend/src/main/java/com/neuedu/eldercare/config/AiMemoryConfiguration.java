@@ -15,8 +15,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 /**
  * AI 记忆系统装配：Redis 短期记忆 + Qdrant 长期记忆 + 本地 embedding 客户端。
  *
- * <p>关键设计：Redis 连接是懒加载的（不主动探测），Docker 没启动时后端照常启动、
- * 记忆功能自动降级为空，不会拖垮院务问答主流程。
+ * <p>关键设计：Redis 连接是懒加载的（不主动探测），Docker 没启动时后端照常启动、 记忆功能自动降级为空，不会拖垮院务问答主流程。
  */
 @Configuration
 @PropertySource(value = "classpath:application-ai.properties", ignoreResourceNotFound = true)

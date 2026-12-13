@@ -23,10 +23,8 @@ import java.util.UUID;
  * AI 记忆系统（实训3 核心）：
  *
  * <ul>
- *   <li>短期记忆：按用户把最近对话写进 Redis（Docker 运行 + AOF 持久化，
- *       数据存在 Redis 数据库里、落盘，不是 JVM 进程内存，后端重启不丢）；
- *   <li>长期记忆：LLM 从对话中抽取的稳定事实（忌口/习惯/约定等）经本地
- *       bge-small-zh 向量化后写入 Qdrant，提问时按语义相似度召回注入提示词。
+ *   <li>短期记忆：按用户把最近对话写进 Redis（Docker 运行 + AOF 持久化， 数据存在 Redis 数据库里、落盘，不是 JVM 进程内存，后端重启不丢）；
+ *   <li>长期记忆：LLM 从对话中抽取的稳定事实（忌口/习惯/约定等）经本地 bge-small-zh 向量化后写入 Qdrant，提问时按语义相似度召回注入提示词。
  * </ul>
  *
  * <p>Redis / Qdrant / embedding 任一不可用时全部静默降级，不影响院务问答主流程。
@@ -97,7 +95,8 @@ public class MemoryStore {
         try {
             String key = chatKey(userId);
             redis.opsForList()
-                    .rightPush(key, json.writeValueAsString(Map.of("role", role, "content", content)));
+                    .rightPush(
+                            key, json.writeValueAsString(Map.of("role", role, "content", content)));
             redis.opsForList().trim(key, -props.historyKeep(), -1);
             redis.expire(key, Duration.ofDays(props.historyTtlDays()));
         } catch (Exception e) {
@@ -178,10 +177,7 @@ public class MemoryStore {
                                                 "ts", Instant.now().toString())));
             }
             putJson(
-                    props.qdrantUrl()
-                            + "/collections/"
-                            + props.collection()
-                            + "/points?wait=true",
+                    props.qdrantUrl() + "/collections/" + props.collection() + "/points?wait=true",
                     Map.of("points", points));
         } catch (Exception e) {
             log.warn("长期记忆写入失败: {}", e.toString());
@@ -196,9 +192,7 @@ public class MemoryStore {
         try {
             putJson(
                     props.qdrantUrl() + "/collections/" + props.collection(),
-                    Map.of(
-                            "vectors",
-                            Map.of("size", props.embedDim(), "distance", "Cosine")));
+                    Map.of("vectors", Map.of("size", props.embedDim(), "distance", "Cosine")));
             collectionChecked = true;
         } catch (Exception e) {
             log.warn("Qdrant 集合初始化失败（Docker 未启动？）: {}", e.toString());

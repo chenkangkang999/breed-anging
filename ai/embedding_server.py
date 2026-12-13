@@ -23,7 +23,10 @@ MAX_BATCH = 32
 
 print(f"loading model {MODEL_NAME} ...", flush=True)
 model = SentenceTransformer(MODEL_NAME)
-print(f"model ready on 127.0.0.1:{PORT}, dim={model.get_sentence_embedding_dimension()}", flush=True)
+print(
+    f"model ready on 127.0.0.1:{PORT}, dim={model.get_sentence_embedding_dimension()}",
+    flush=True,
+)
 
 app = Flask(__name__)
 

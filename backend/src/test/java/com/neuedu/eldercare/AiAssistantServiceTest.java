@@ -95,6 +95,7 @@ class AiAssistantServiceTest {
                                                 "已完成事项：8 项\n待处理事项：2 项\n待交接提醒：1 项\n匿名备注：与前台核对待办"))));
     }
 
+    /** 服务端记忆优先：Redis 有历史就不用网页传来的旧话，且长期记忆事实会拼进系统提示词。 */
     @Test
     void prefersServerMemoryOverClientHistoryAndRecallsLongTermFacts() {
         when(deepSeek.configured()).thenReturn(true);

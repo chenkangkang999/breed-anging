@@ -5,8 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * AI 记忆系统配置项（前缀 eldercare.ai.memory）。
  *
- * <p>配置写在 classpath:application-ai.properties（无密钥，可提交）；
- * 文件缺失或未配时使用这里的兜底默认值，保证本地开箱即用。
+ * <p>配置写在 classpath:application-ai.properties（无密钥，可提交）； 文件缺失或未配时使用这里的兜底默认值，保证本地开箱即用。
  */
 @ConfigurationProperties(prefix = "eldercare.ai.memory")
 public record AiMemoryProperties(
