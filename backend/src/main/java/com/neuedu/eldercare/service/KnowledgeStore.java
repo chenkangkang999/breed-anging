@@ -63,6 +63,7 @@ public class KnowledgeStore {
         }
         try {
             ensureCollection();
+            // 知识库是空的（比如新机器第一次启动）：按配置自动重建索引，开箱即用
             if (countPoints() == 0 && props.rebuildOnEmpty()) {
                 rebuild();
             }
@@ -109,6 +110,7 @@ public class KnowledgeStore {
         try {
             ensureCollection();
             int stored = 0;
+            // 向量化服务单次最多处理 EMBED_BATCH 条，分块多时按批处理
             for (int from = 0; from < chunks.size(); from += EMBED_BATCH) {
                 int to = Math.min(from + EMBED_BATCH, chunks.size());
                 List<String> texts = new ArrayList<>();
@@ -188,15 +190,19 @@ public class KnowledgeStore {
         StringBuilder buffer = new StringBuilder();
         String section = "";
         int idx = 0;
+        // 1. 按空行把文档切成段落，逐个检查
         for (String raw : markdown.split("\\n\\s*\\n")) {
             String paragraph = raw.strip();
             if (paragraph.isEmpty()) {
                 continue;
             }
+            // 2. 遇到标题就更新当前小节，标题本身也作为上下文留在分块里
             if (paragraph.startsWith("#")) {
                 section = paragraph.replaceAll("^#+\\s*", "").strip();
             }
+            // 3. 超长段落先硬切，再逐个塞进当前分块
             for (String part : splitLong(paragraph, chunkSize)) {
+                // 4. 当前分块装不下了就落袋，开一个新分块（贪心打包，不回头）
                 if (buffer.length() > 0 && buffer.length() + part.length() + 1 > chunkSize) {
                     out.add(new Chunk(doc, section, buffer.toString(), idx++));
                     buffer.setLength(0);
@@ -207,6 +213,7 @@ public class KnowledgeStore {
                 buffer.append(part);
             }
         }
+        // 5. 收尾：最后一个不满的分块也要保存
         if (buffer.length() > 0) {
             out.add(new Chunk(doc, section, buffer.toString(), idx));
         }

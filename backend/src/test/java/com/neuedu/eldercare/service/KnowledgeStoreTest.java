@@ -11,6 +11,7 @@ import java.util.List;
 /** 知识库分块逻辑测试：按大小切块、记录所属小节、段落不丢内容。 */
 class KnowledgeStoreTest {
 
+    /** 分块不会超过设定大小，且所有段落内容都进了某个分块、没有丢失。 */
     @Test
     void chunkPacksParagraphsIntoChunksUpToSizeLimit() {
         String markdown = "# 标题一\n\n第一段内容比较短。\n\n第二段内容也不算长。\n\n# 标题二\n\n第三段。";
