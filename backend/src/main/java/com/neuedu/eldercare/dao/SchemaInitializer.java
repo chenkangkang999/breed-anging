@@ -79,17 +79,12 @@ public class SchemaInitializer {
                 "orderNo subject status tradeNo createdAt paidAt",
                 "userId",
                 "amount");
-        // AI 膳食审查：LLM 给食品打的属性标签，与长者忌口标签（本地规则+LLM 抽取）
-        table("food_tags", "tag", "foodId", "");
-        table("diet_tags", "tag", "customerId", "");
         uniqueIndex("ec_username_idx", "users", "username");
         uniqueIndex("ec_service_idx", "services", "customer_id,item_id");
         uniqueIndex("ec_level_item_idx", "level_items", "level_id,item_id");
         uniqueIndex("ec_preference_idx", "preferences", "customer_id");
         uniqueIndex("ec_pay_order_no_idx", "pay_orders", "order_no");
         uniqueIndex("ec_item_serial_idx", "care_items", "serial_number");
-        uniqueIndex("ec_food_tag_idx", "food_tags", "food_id,tag");
-        uniqueIndex("ec_diet_tag_idx", "diet_tags", "customer_id,tag");
     }
 
     /** 注册一张业务表：根据字段清单生成建表语句并执行（幂等，表已存在则跳过）。 */
