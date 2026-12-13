@@ -21,6 +21,8 @@ import com.neuedu.eldercare.service.AiAssistantService.ChatRequest;
 import com.neuedu.eldercare.service.AiAssistantService.Reply;
 import com.neuedu.eldercare.service.AiAssistantService.ShiftRequest;
 import com.neuedu.eldercare.service.AiAssistantService.WorkbenchRequest;
+import com.neuedu.eldercare.service.KnowledgeStore;
+import com.neuedu.eldercare.service.KnowledgeStore.Hit;
 import com.neuedu.eldercare.service.MemoryStore;
 
 import org.junit.jupiter.api.Test;
@@ -32,8 +34,9 @@ class AiAssistantServiceTest {
 
     private final DeepSeekClient deepSeek = mock(DeepSeekClient.class);
     private final MemoryStore memory = mock(MemoryStore.class);
+    private final KnowledgeStore knowledge = mock(KnowledgeStore.class);
     private final AiAssistantService assistant =
-            new AiAssistantService(deepSeek, memory, new ObjectMapper());
+            new AiAssistantService(deepSeek, memory, knowledge, new ObjectMapper());
     private static final Map<String, Object> USER = Map.of("role", "ADMIN", "id", 1);
 
     private Reply chat(String question, List<ChatMessage> history) {
@@ -44,6 +47,9 @@ class AiAssistantServiceTest {
     void sendsShortChatHistoryAlongWithGrounding() {
         when(deepSeek.configured()).thenReturn(true);
         when(deepSeek.reply(anyString(), anyList())).thenReturn("建议提前向前台确认。");
+        when(knowledge.search("那周末可以吗？"))
+                .thenReturn(
+                        List.of(new Hit("04-外出与探访制度.md", "家属探访", "来看望家人先到前台登记，时间有变提前说。", 0.88)));
 
         Reply reply =
                 chat(
@@ -55,12 +61,32 @@ class AiAssistantServiceTest {
         assertThat(reply).isEqualTo(new Reply("建议提前向前台确认。", "ai"));
         verify(deepSeek)
                 .reply(
-                        contains("家属探访"),
+                        contains("前台登记"),
                         eq(
                                 List.of(
                                         Map.of("role", "user", "content", "怎么探访？"),
                                         Map.of("role", "assistant", "content", "先确认探访安排。"),
                                         Map.of("role", "user", "content", "那周末可以吗？"))));
+    }
+
+    /** 模型不可用时，优先用知识库检索到的原文兜底回答，并标明来源文档。 */
+    @Test
+    void modelFailureFallsBackToKnowledgeHitWithSource() {
+        when(deepSeek.configured()).thenReturn(true);
+        when(deepSeek.reply(anyString(), anyList())).thenThrow(new ApiException(502, "超时"));
+        when(knowledge.search("退住怎么办理？"))
+                .thenReturn(
+                        List.of(
+                                new Hit(
+                                        "05-退住与费用说明.md",
+                                        "退住申请",
+                                        "需要退住时向管理员提交退住申请，说明退住时间和原因。",
+                                        0.91)));
+
+        Reply reply = chat("退住怎么办理？", null);
+
+        assertThat(reply.source()).isEqualTo("knowledge-base");
+        assertThat(reply.answer()).contains("向管理员提交退住申请", "05-退住与费用说明.md");
     }
 
     @Test

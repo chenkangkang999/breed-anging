@@ -25,8 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 账户服务：负责登录鉴权、会话管理和账号（用户）的新增 / 修改 / 删除。
  *
- * <p>会话使用"内存令牌 + 身份快照"方案：每次请求都会比对账号快照，
- * 账号被修改或停用后，旧会话立刻失效；账号写操作提交后也会主动下线其全部会话。
+ * <p>会话使用"内存令牌 + 身份快照"方案：每次请求都会比对账号快照， 账号被修改或停用后，旧会话立刻失效；账号写操作提交后也会主动下线其全部会话。
  */
 @Service
 public class AccountService {
@@ -46,15 +45,16 @@ public class AccountService {
 
     /** 令牌 -> 会话 的存储，使用并发 Map 保证线程安全。 */
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+
     /** 下次清理过期会话的时间（惰性清理，避免每次请求都全量扫描）。 */
     private final AtomicReference<Instant> nextSessionCleanup =
             new AtomicReference<>(Instant.EPOCH);
+
     /** 安全随机数生成器，用于生成会话令牌。 */
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
-    public AccountService(
-            Database db, DemoAccounts demoAccounts, BCryptPasswordEncoder passwords) {
+    public AccountService(Database db, DemoAccounts demoAccounts, BCryptPasswordEncoder passwords) {
         this.db = db;
         this.users = new UserDao(db);
         this.customers = new CustomerDao(db);
@@ -73,7 +73,7 @@ public class AccountService {
     }
 
     /** 仅允许管理员，否则抛 403。 */
-    static void adminOnly(Map<String, Object> user) {
+    public static void adminOnly(Map<String, Object> user) {
         if (!admin(user)) throw new ApiException(403, "仅管理员可执行此操作");
     }
 
@@ -235,9 +235,7 @@ public class AccountService {
                     "ADMIN".equals(m.get("role")) && "启用".equals(m.get("status")),
                     "当前管理员不能停用自己或修改自己的角色");
         if (id != null && (!"CARE".equals(m.get("role")) || !"启用".equals(m.get("status"))))
-            require(
-                    customers.byCaregiver(id).isEmpty(),
-                    "请先移除该管家服务的客户");
+            require(customers.byCaregiver(id).isEmpty(), "请先移除该管家服务的客户");
         m.remove("passwordHash");
         String pass = text(m.remove("password"));
         if (id == null || !pass.isEmpty()) {

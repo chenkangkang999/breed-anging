@@ -40,14 +40,7 @@ final class EldercareKnowledge {
 
     private EldercareKnowledge() {}
 
-    static String instructions() {
-        StringBuilder content = new StringBuilder();
-        for (Topic topic : TOPICS) {
-            content.append(topic.title()).append("：").append(topic.answer()).append("\n");
-        }
-        return content.toString();
-    }
-
+    /** 无模型/无知识库时的最后兜底：按关键词匹配内置问答。 */
     static String findAnswer(String question) {
         for (Topic topic : TOPICS) {
             for (String keyword : topic.keywords()) {

@@ -62,3 +62,19 @@
 | `POST /ai/workbench/activity-plan` | `text` 为活动主题与已确认的安排，最多 300 字符。 | `ai` 或 `template`。 |
 | `POST /ai/workbench/family-notice` | `text` 为准备通知家属的公开信息，最多 300 字符。 | `ai` 或 `template`。 |
 | `POST /ai/workbench/operation-guide` | `text` 为系统操作问题，最多 300 字符。服务端从会话判断角色。 | `ai` 或 `knowledge-base`。 |
+
+### AI 知识库（RAG）
+
+知识内容来自 `src/main/resources/knowledge/*.md`（院内制度文档），分块后经本地 bge-small-zh 向量化存入 Qdrant。问答会自动检索这些文档并把相关内容拼进提示词；知识库集合为空时首次提问会自动重建索引。
+
+| 接口 | 说明 |
+|---|---|
+| `POST /ai/knowledge/rebuild` | 仅管理员。重新解析全部 Markdown 文档并重建向量索引，返回 `{chunks, docs}`。 |
+| `GET /ai/knowledge/docs` | 登录可用。返回各文档名与分块数。 |
+| `POST /ai/knowledge/search` | 登录可用。请求 `{question}`，返回 `[{doc, section, text, score}]` 按相似度降序。 |
+
+### AI 记忆（实训3）
+
+- 短期记忆：每轮问答按用户存入 Redis（AOF 持久化），保留最近 12 条、7 天过期，后端重启不丢。
+- 长期记忆：DeepSeek 从对话中抽取稳定事实（忌口/习惯/约定等），向量化后写入 Qdrant（集合 `eldercare_memories`），提问时按语义召回注入提示词。
+- 向量化：本地 bge-small-zh-v1.5 服务（`ai/embedding_server.py`，端口 8001，512 维）；Docker 编排见 `docker/docker-compose.yml`（Redis + Qdrant，数据落盘）。
