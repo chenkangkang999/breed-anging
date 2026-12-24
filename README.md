@@ -117,7 +117,7 @@ eldercare/
 
 主体保留指导书的 **Spring Boot + Vue 前后端分离**。为适配当前电脑，使用 **Java 17、Spring Boot 3.5、Vue 3、Vite、Spring JDBC**；指导书教程中的 Java 8、Spring Boot 2、Vue CLI 和 MyBatis-Plus 未照搬。业务功能与模块按指导书对应实现。
 
-默认使用 **H2 文件数据库**。可通过 `application-mysql.properties` 切换 MySQL。已在隔离的 MySQL 8.0.43 测试库实测首次建表及入住、调床、护理、外出回院和退住等接口。正式切换时还需验证实际历史数据的迁移。系统使用随机 Bearer 令牌和 BCrypt 密码哈希。会话保存在内存，重启后需要重新登录。
+默认使用 **H2 文件数据库**。可通过 `application-mysql.properties` 切换 MySQL。已在隔离的 MySQL 8.0.43 测试库实测首次建表及入住、调床、护理、外出回院和退住等接口。正式切换时还需验证实际历史数据的迁移。系统使用随机 Bearer 令牌和 BCrypt 密码哈希。会话保存在 `ec_sessions` 表中（服务重启后会话仍有效，便于多进程/微服务共享校验同一令牌）。
 
 ## 数据保护与升级
 

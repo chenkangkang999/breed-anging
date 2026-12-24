@@ -8,6 +8,8 @@ import com.neuedu.eldercare.dao.CustomerDao;
 import com.neuedu.eldercare.dao.Database;
 import com.neuedu.eldercare.dao.UserDao;
 
+import jakarta.annotation.PostConstruct;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -19,13 +21,13 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 账户服务：负责登录鉴权、会话管理和账号（用户）的新增 / 修改 / 删除。
  *
- * <p>会话使用"内存令牌 + 身份快照"方案：每次请求都会比对账号快照， 账号被修改或停用后，旧会话立刻失效；账号写操作提交后也会主动下线其全部会话。
+ * <p>会话使用「数据库会话表 + 身份快照」方案：登录令牌写入共享库的 {@code ec_sessions}
+ * 表，任何连同一共享库的服务进程都能校验同一令牌（微服务拆分后跨服务认证）；
+ * 每次请求都会比对账号快照，账号被修改或停用后，旧会话立刻失效。</p>
  */
 @Service
 public class AccountService {
@@ -43,13 +45,6 @@ public class AccountService {
     /** 登录会话：用户 id、过期时间与身份快照。 */
     private record Session(long userId, Instant expiresAt, AccountIdentity identity) {}
 
-    /** 令牌 -> 会话 的存储，使用并发 Map 保证线程安全。 */
-    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
-
-    /** 下次清理过期会话的时间（惰性清理，避免每次请求都全量扫描）。 */
-    private final AtomicReference<Instant> nextSessionCleanup =
-            new AtomicReference<>(Instant.EPOCH);
-
     /** 安全随机数生成器，用于生成会话令牌。 */
     private final SecureRandom random = new SecureRandom();
 
@@ -65,6 +60,23 @@ public class AccountService {
     /** 测试用便捷构造：使用默认演示配置与独立密码编码器。 */
     public AccountService(Database db) {
         this(db, new DemoAccounts(db.demoEnabled), new BCryptPasswordEncoder());
+    }
+
+    /** 初始化会话表（幂等）：会话落在共享库，供各微服务进程校验同一令牌。 */
+    @PostConstruct
+    void initialize() {
+        db.jdbc.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ec_sessions (
+                  token VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  expires_at VARCHAR(40) NOT NULL,
+                  username VARCHAR(255),
+                  role VARCHAR(255),
+                  status VARCHAR(255),
+                  password_hash VARCHAR(255)
+                )
+                """);
     }
 
     /** 判断用户是否为管理员。 */
@@ -86,7 +98,7 @@ public class AccountService {
 
     /** 用户登录：校验账号密码与状态，成功后签发 12 小时有效的会话令牌。 */
     public Map<String, Object> login(Map<String, Object> data) {
-        clearExpiredSessions(Instant.now());
+        db.jdbc.update("DELETE FROM ec_sessions WHERE expires_at < ?", Instant.now().toString());
         String username = text(data.get("username")), pass = text(data.get("password"));
         if (demoAccounts.blocksPassword(pass)
                 || pass.getBytes(StandardCharsets.UTF_8).length > 72) {
@@ -108,29 +120,37 @@ public class AccountService {
         synchronized (db) {
             var latest = findAccount(id).orElseThrow(AccountService::invalidCredentials);
             if (!verified.equals(accountIdentity(latest))) throw invalidCredentials();
-            sessions.put(
-                    token, new Session(id, Instant.now().plus(Duration.ofHours(12)), verified));
+            String expiresAt = Instant.now().plus(Duration.ofHours(12)).toString();
+            db.jdbc.update(
+                    "INSERT INTO ec_sessions"
+                        + " (token,user_id,expires_at,username,role,status,password_hash)"
+                        + " VALUES (?,?,?,?,?,?,?)",
+                    token,
+                    id,
+                    expiresAt,
+                    verified.username(),
+                    verified.role(),
+                    verified.status(),
+                    verified.passwordHash());
             return map("token", token, "user", safeUser(latest));
         }
     }
 
     /** 解析并校验 Authorization 头中的令牌，返回当前登录用户。 */
     public Map<String, Object> current(String authorization) {
-        Instant now = Instant.now();
-        clearExpiredSessions(now);
         String token =
                 authorization != null && authorization.startsWith("Bearer ")
                         ? authorization.substring(7)
                         : "";
-        Session session = sessions.get(token);
+        Session session = findSession(token).orElse(null);
         if (session == null) throw new ApiException(401, "登录已过期，请重新登录");
-        if (!now.isBefore(session.expiresAt())) {
-            sessions.remove(token, session);
+        if (!Instant.now().isBefore(session.expiresAt())) {
+            db.jdbc.update("DELETE FROM ec_sessions WHERE token=?", token);
             throw new ApiException(401, "登录已过期，请重新登录");
         }
         var user = findAccount(session.userId());
         if (user.isEmpty() || !session.identity().equals(accountIdentity(user.get()))) {
-            sessions.remove(token, session);
+            db.jdbc.update("DELETE FROM ec_sessions WHERE token=?", token);
             throw new ApiException(401, "登录用户已失效，请重新登录");
         }
         return user.get();
@@ -155,12 +175,23 @@ public class AccountService {
                 text(user.get("passwordHash")));
     }
 
-    /** 惰性清理过期会话（每 60 秒最多执行一次）。 */
-    private void clearExpiredSessions(Instant now) {
-        Instant next = nextSessionCleanup.get();
-        if (!now.isBefore(next) && nextSessionCleanup.compareAndSet(next, now.plusSeconds(60))) {
-            sessions.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
-        }
+    /** 从共享会话表读取令牌对应的会话。 */
+    private Optional<Session> findSession(String token) {
+        List<Session> rows =
+                db.jdbc.query(
+                        "SELECT user_id,expires_at,username,role,status,password_hash"
+                            + " FROM ec_sessions WHERE token=?",
+                        (rs, n) ->
+                                new Session(
+                                        rs.getLong("user_id"),
+                                        Instant.parse(rs.getString("expires_at")),
+                                        new AccountIdentity(
+                                                rs.getString("username"),
+                                                rs.getString("role"),
+                                                rs.getString("status"),
+                                                rs.getString("password_hash"))),
+                        token);
+        return rows.stream().findFirst();
     }
 
     /** 事务提交后强制下线指定用户的所有会话（账号被修改 / 停用 / 删除时调用）。 */
@@ -169,14 +200,15 @@ public class AccountService {
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        sessions.entrySet().removeIf(entry -> entry.getValue().userId() == userId);
+                        db.jdbc.update("DELETE FROM ec_sessions WHERE user_id=?", userId);
                     }
                 });
     }
 
     /** 退出登录：移除当前令牌对应的会话。 */
     public void logout(String auth) {
-        if (auth != null && auth.startsWith("Bearer ")) sessions.remove(auth.substring(7));
+        if (auth != null && auth.startsWith("Bearer "))
+            db.jdbc.update("DELETE FROM ec_sessions WHERE token=?", auth.substring(7));
     }
 
     // ---------- 账号管理（管理员） ----------
