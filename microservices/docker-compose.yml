@@ -1,0 +1,122 @@
+# ============================================================
+# 东软颐养中心微服务 —— Docker Compose 部署
+# 用法（在 microservices 目录执行）：
+#   1) 先打包：mvn package（生成各模块 target/*.jar）
+#   2) 启动：  docker compose up -d --build
+#   3) 停止：  docker compose down
+# 说明：
+#   - user-service / bed-service 用各自独立 H2 库（独立数据卷）
+#   - 其余业务服务共享一个 H2 库（shared-data 卷），用环境变量把数据源
+#     覆盖到容器内 /data/eldercare
+#   - 注意：H2 文件库多容器共享 + AUTO_SERVER 仅作演示，生产建议换 MySQL
+#     （单体已提供 application-mysql.properties 可参考）
+# ============================================================
+services:
+  nacos:
+    image: nacos/nacos-server:v2.5.5
+    container_name: eldercare-nacos
+    environment:
+      - MODE=standalone
+      - NACOS_AUTH_ENABLE=false
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+
+  # ---- 共享数据库的业务域服务（JDBC，共享 shared-data 卷） ----
+  customer-service:
+    build: ./customer-service
+    container_name: eldercare-customer-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8083:8083"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  care-service:
+    build: ./care-service
+    container_name: eldercare-care-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8084:8084"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  meal-service:
+    build: ./meal-service
+    container_name: eldercare-meal-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8085:8085"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  approval-service:
+    build: ./approval-service
+    container_name: eldercare-approval-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8086:8086"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  pay-service:
+    build: ./pay-service
+    container_name: eldercare-pay-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8087:8087"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  platform-service:
+    build: ./platform-service
+    container_name: eldercare-platform-service
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    ports:
+      - "8088:8088"
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - nacos
+
+  # ---- 网关 ----
+  gateway:
+    build: ./gateway
+    container_name: eldercare-gateway
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+    ports:
+      - "8080:8080"
+    depends_on:
+      - nacos
+      - customer-service
+      - care-service
+      - meal-service
+      - approval-service
+      - pay-service
+      - platform-service
+
+volumes:
+  shared-data:

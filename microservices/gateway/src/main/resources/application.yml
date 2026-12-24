@@ -1,0 +1,48 @@
+# 微服务网关配置（Spring Cloud Gateway，Spring Cloud 2025 新配置键）
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway # 网关自身也注册到 Nacos，可在控制台看到
+  cloud:
+    nacos:
+      discovery:
+        # 注册中心地址（本机 Nacos standalone，控制台 http://127.0.0.1:8848/nacos）
+        server-addr: 127.0.0.1:8848
+        fail-fast: false # 注册中心暂时不可用时也允许启动，Nacos 恢复后自动补注册
+    gateway:
+      server:
+        webflux:
+          routes:
+            # 路由1：客户域微服务 —— 客户/用户管理/床位历史/认证 转发到 customer-service
+            #（单体后端无独立用户/床位 Controller，用户管理由 AccountService 承载，归客户域服务）
+            - id: customer-service-route
+              uri: lb://customer-service
+              predicates:
+                - Path=/api/customers/**,/api/bed-history/**,/api/auth/**,/api/users/**
+            # 路由3：护理域微服务 —— 护理项目/级别/服务/护理记录
+            - id: care-service-route
+              uri: lb://care-service
+              predicates:
+                - Path=/api/care-items/**,/api/care-levels/**,/api/services/**,/api/care-records/**
+            # 路由4：膳食域微服务 —— 食品库/膳食安排/饮食偏好
+            - id: meal-service-route
+              uri: lb://meal-service
+              predicates:
+                - Path=/api/foods/**,/api/meals/**,/api/preferences/**
+            # 路由5：审批域微服务 —— 外出/退住申请审批
+            - id: approval-service-route
+              uri: lb://approval-service
+              predicates:
+                - Path=/api/outings/**,/api/checkouts/**
+            # 路由6：缴费域微服务 —— 在线缴费
+            - id: pay-service-route
+              uri: lb://pay-service
+              predicates:
+                - Path=/api/pay/**
+            # 路由7：平台域微服务 —— 工作台状态/健康检查/审计
+            - id: platform-service-route
+              uri: lb://platform-service
+              predicates:
+                - Path=/api/state,/api/health,/api/audit

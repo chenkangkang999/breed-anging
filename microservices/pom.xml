@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  东软颐养中心微服务改造（综合实训4）：父工程
+  - 网关（gateway）：Spring Cloud Gateway 统一入口，按路径转发请求
+  - 用户微服务（user-service）：独立数据库，注册到 Nacos
+  - 床位管理微服务（bed-service）：独立数据库，注册到 Nacos
+  构建：在 microservices 目录执行 mvn package
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- 继承 Spring Boot 父工程，版本与主项目 backend 保持一致 -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.neuedu.eldercare</groupId>
+    <artifactId>eldercare-microservices</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <name>eldercare-microservices</name>
+    <description>东软颐养中心微服务改造：网关 + 用户微服务 + 床位管理微服务（Nacos 注册中心）</description>
+
+    <!-- 三个模块：每个微服务是项目的一个模块，各自独立启动、独立数据库 -->
+    <modules>
+        <module>gateway</module>
+        <module>customer-service</module>
+        <module>care-service</module>
+        <module>meal-service</module>
+        <module>approval-service</module>
+        <module>pay-service</module>
+        <module>platform-service</module>
+    </modules>
+
+    <properties>
+        <java.version>21</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <spring-cloud.version>2025.0.0</spring-cloud.version>
+        <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Spring Cloud 版本管理（网关、负载均衡） -->
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Spring Cloud Alibaba 版本管理（Nacos 注册中心） -->
+            <dependency>
+                <groupId>com.alibaba.cloud</groupId>
+                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
+                <version>${spring-cloud-alibaba.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!--
+              与本地 Nacos 服务端对齐：
+              Spring Cloud Alibaba 2025.0.0.0 默认带入 nacos-client 3.0.3（需配 Nacos 3.x 服务端）。
+              本机服务端为 2.5.5，故此处把 nacos-client 显式固定到 2.x 系列，保证客户端与服务端版本一致。
+              （官方 issue #4094 推荐做法：服务端不便升级时，把 nacos-client 降到 2.5.1）
+            -->
+            <dependency>
+                <groupId>com.alibaba.nacos</groupId>
+                <artifactId>nacos-client</artifactId>
+                <version>2.5.1</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
