@@ -23,7 +23,7 @@
               ? 'workspace-delete-question'
               : undefined
         "
-        :aria-label="modalTitle || '确认退出'"
+        :aria-label="modal.kind === 'logout' ? '退出登录' : modalTitle"
       >
         <div class="modal-header">
           <h2>{{ modal.kind === "logout" ? "退出登录" : modalTitle }}</h2>
