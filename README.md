@@ -1,15 +1,15 @@
 # 东软颐养中心 · 智慧康养管理平台
 
-东软颐养中心是面向养老机构的课程项目，覆盖长者入住与退住、床位调配、外出审批、护理服务和膳食安排。系统支持 Windows 桌面端和浏览器访问，两端共用 Spring Boot 服务和数据库。
+东软颐养中心是「专业方向强化课程3」的养老机构管理项目，覆盖长者入住与退住、床位调配、外出审批、护理服务和膳食安排。浏览器和 Windows 桌面端统一连接 Spring Cloud Gateway，由网关转发到各业务服务。服务划分、Docker 部署和改造备注见 [微服务启动说明](microservices/README.md)和 [实施与验收](microservices/IMPLEMENTATION.md)。
 
 登录成功后先播放约 2.4 秒品牌进度动画，在后台准备工作台数据；完成后以约 1 秒向上拉幕效果露出真实主页面。支持系统“减少动态效果”偏好。
 
 ## 克隆后启动
 
-使用含前端成品、后端 JAR 和桌面客户端的完整压缩包时，解压后可直接用 `start.bat` 或 `start-desktop.bat` 启动。启动后端需要 Java 17+，运行桌面端还需要 WebView2 Runtime。
+使用含前端成品、微服务 JAR 和桌面客户端的完整压缩包时，解压后可直接用 `start.bat` 或 `start-desktop.bat` 启动。启动后端需要 Java 17+，运行桌面端还需要 WebView2 Runtime。
 
 1. 在 Windows 上安装 Java 17+、Node.js 20.19+（20.x）或 22.12+（22.x 及以上）和 Maven 3.6+，把命令加入 PATH。首次构建需要联网下载依赖。
-2. 双击根目录的 **rebuild.bat**，生成 `frontend/dist` 和 `backend/target/eldercare.jar`。构建完成后双击 **start.bat**，在本机浏览器打开 [127.0.0.1:8080](http://127.0.0.1:8080/)。
+2. 双击根目录的 **rebuild.bat**，生成 `frontend/dist` 和 `microservices/*/target` 下的各服务 JAR。构建完成后双击 **start.bat**，在本机浏览器打开 [127.0.0.1:8080](http://127.0.0.1:8080/)。默认使用本机静态发现和 H2，使用 Nacos 的启动方式见 [微服务启动说明](microservices/README.md)。
 3. 如需桌面窗口，先按下方说明构建桌面端，再双击 **start-desktop.bat**。选择管理员或健康管家登录。
 
 | 角色 | 账号 | 密码 |
@@ -25,7 +25,7 @@
 2. 已构建桌面端的主机可双击 **start-lan.bat**。仅使用浏览器的主机可在项目根目录执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Lan -Client Browser`。首次使用时，Windows 会请求管理员权限，为 Java 在所选网卡的 TCP 8080 添加一条仅限专用网络、本地子网的防火墙规则。
 3. 把启动窗口里 `Team browser address` 显示的地址发给组员。组员在自己的浏览器打开即可，无需安装 Java 或复制项目。
 
-桌面端和组员浏览器共用主机上的后端和数据库。主机需要保持开机、联网且服务运行。如果原先只在本机启动，共享启动会重启一次后端，登录会话需要重新建立。结束共享可双击 **stop.bat**，需要单机使用时再打开桌面程序。切换网络后重新启动共享并以新显示的地址为准。
+桌面端和组员浏览器共用主机上的网关和后端数据。主机需要保持开机、联网且服务运行。从本机模式改为局域网模式时，先用 **stop.bat** 停止，再按上面的方式启动。结束共享可双击 **stop.bat**，需要单机使用时再打开桌面程序。切换网络后重新启动共享并以新显示的地址为准。
 
 请在组内演示时使用虚构资料。局域网入口使用 HTTP。学校网络如开启设备隔离，即使接入同一个 Wi-Fi，也可能需要换到组内受信任的网络。
 
@@ -76,9 +76,9 @@
 
 标有“来自院内系统”的答复使用当前数据库。点答复下方的入口可以打开相关页面。实际登记、扣次、审批和付款由工作人员在对应页面核对后完成。护理记录和日常护理页也可以打开交班草稿。
 
-普通问答可参考最近四条网页消息。配置 Redis 后，系统优先使用该账号在当前助手下的近期聊天。「重新开始」清空本次聊天和对应的 Redis 近期记录。长期偏好与院内文档检索由 Qdrant 和本地向量服务提供，配置见 [后端接口说明](backend/API.md)。外部服务未启动时，空床、护理记录数和菜单仍可查询。
+普通问答可参考最近四条网页消息。启用记忆并连接 Redis 后，系统优先使用该账号在当前助手下的近期聊天。「重新开始」清空本次聊天和对应的 Redis 近期记录。长期偏好与院内文档检索由 Qdrant 和本地向量服务提供，配置见 [微服务启动说明](microservices/README.md#可选能力)和 [后端接口说明](backend/API.md)。外部服务未启动时，空床、护理记录数和菜单仍可查询。
 
-给后端进程配置环境变量 `DEEPSEEK_API_KEY` 后重新启动即可，也兼容 `deepseek_api_key`。默认模型为 `deepseek-flash`，可通过 `DEEPSEEK_MODEL` 覆盖。密钥存放在启动环境中。如果暂时连不上助手，系统会用中心的常见问题或常用格式继续帮忙，并说明答案来自哪里。
+给 AI 服务配置环境变量 `DEEPSEEK_API_KEY` 后重新启动即可，也兼容 `deepseek_api_key`。默认模型为 `deepseek-flash`，可通过 `DEEPSEEK_MODEL` 覆盖。密钥存放在启动环境中。如果暂时连不上助手，系统会用中心的常见问题或常用格式继续帮忙，并说明答案来自哪里。
 
 院务知识库的主题参考养老机构公开服务介绍，具体探视时段、床位及收费需向所属机构确认。场景参考 [泰康之家入住方式](https://www.taikangzhijia.com/web/newsdetails.thtml?cid=10899&siteFlag=rzfs)、[泰康健投养老社区介绍](https://www.tkhealthcare.com/productservices/zhijias.html) 和 [河源市养老机构管理服务工作指引](https://www.heyuan.gov.cn/hysmzj/gkmlpt/content/0/576/post_576969.html)。活动主题参考 [泰康之家活力生活](https://www.taikangzhijia.com/web/mob_service_dynamic_life.html) 中的书画、园艺与手工课程。
 
@@ -104,7 +104,12 @@ eldercare/
     src/sanctuary.css         花房主页、左侧导航及通透卡片主题
     public/assets/            登录园林、主页花房背景和独立庭院横幅
     dist/                     构建后生成的前端成品
-  backend/
+  microservices/               Spring Cloud 网关及七个业务服务
+    pom.xml                   微服务 Maven 聚合工程
+    docker-compose.yml        网关、业务服务、Nacos 和 MySQL
+    shared-data/              Windows 本地数据库（运行生成）
+    runtime/                  微服务日志和进程信息（运行生成）
+  backend/                     单体后端及课程对照
     pom.xml                   Maven 工程，可直接用 IDEA 打开
     src/main/java/            Spring Boot 接口层、业务层和数据访问层
     src/test/                 隔离数据库上的真实 HTTP 集成测试
@@ -117,11 +122,11 @@ eldercare/
 
 主体保留指导书的 **Spring Boot + Vue 前后端分离**。为适配当前电脑，使用 **Java 17、Spring Boot 3.5、Vue 3、Vite、Spring JDBC**；指导书教程中的 Java 8、Spring Boot 2、Vue CLI 和 MyBatis-Plus 未照搬。业务功能与模块按指导书对应实现。
 
-默认使用 **H2 文件数据库**。可通过 `application-mysql.properties` 切换 MySQL。已在隔离的 MySQL 8.0.43 测试库实测首次建表及入住、调床、护理、外出回院和退住等接口。正式切换时还需验证实际历史数据的迁移。系统使用随机 Bearer 令牌和 BCrypt 密码哈希。会话保存在 `ec_sessions` 表中（服务重启后会话仍有效，便于多进程/微服务共享校验同一令牌）。
+Windows 本地微服务使用 **H2 文件数据库**，Docker Compose 使用 **MySQL**。客户服务负责建表和初始化演示数据，各服务共享原有 JDBC 数据模型及 `ec_sessions` 会话表。系统使用随机 Bearer 令牌和 BCrypt 密码哈希。单体 MySQL 验证记录见 [单体后端说明](backend/README.md)。
 
 ## 数据保护与升级
 
-- 升级前在主机双击 `stop.bat`，将 `backend/data` 整个目录复制到独立位置。保留原数据目录，更新程序后再启动。后端会检查并添加查询索引、迁移记录和操作审计所需的表。
+- 升级前停止服务并备份正在使用的数据。本地微服务库在 `microservices/shared-data`，单体库在 `backend/data`。Docker 部署需备份 MySQL。旧库接入步骤见 [实施与验收](microservices/IMPLEMENTATION.md#本地旧库接入)。
 - 后端用数据库条件更新占床和扣减护理次数。膳食日历按星期、餐次和食品拦截重复安排。旧库里如有重复记录，启动时会保留原记录并标记 `PENDING_REVIEW`。管理员核对并清理实际重复项后重启，系统会重新检查并补装唯一索引。
 - 护理记录由后端按客户和关键词查询，列表每页显示 8 条。导出包含同一筛选范围内的所有匹配记录。管理员可通过 [接口说明](backend/API.md) 查询操作审计。
 - 登录失败达到限制后，后端会暂时拒绝同一来源的新登录尝试。退出、账号停用、密码或角色变更会使相关会话失效。
@@ -144,15 +149,14 @@ npm run dev
 
 开发地址 `http://127.0.0.1:5173`，`/api` 自动代理到 `http://127.0.0.1:8080`。日常演示直接用 8080 即可。前端修改后执行 `npm run build`，8080 会加载更新后的 `frontend/dist`。
 
-后端单独重建：
+单独构建微服务并使用 Nacos 启动：
 
 ```powershell
-cd backend
-mvn clean package
-java -jar target/eldercare.jar
+mvn -f microservices/pom.xml clean package
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Nacos
 ```
 
-后端从工作目录相对位置 `../frontend/dist` 提供前端资源，因此手动运行 JAR 时应在 `backend` 目录执行。请勿只复制 JAR，启动包依赖同目录结构下的前端成品。
+上述启动方式需要先启动 Nacos 2.5.5。网关从 `frontend/dist` 提供生产页面。用于课堂对照或检查旧库时，可分别向根目录的 `rebuild.ps1`、`start.ps1`、`stop.ps1` 传入 `-Legacy` 运行单体。单体和微服务网关都使用 8080，请先停止当前模式再切换。
 
 ### 构建 Windows 桌面端
 
@@ -164,7 +168,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1
 
 ## 验证与演示路线
 
-已完成前端生产构建、Vue 编译、浏览器页面检查、字段与导航回归检查，以及隔离数据库上的真实 HTTP 集成测试。2026-12-13 对最新 `main` 再次执行后端 Maven 全量构建，42 项测试全部通过；浏览器实测三种客服角色、空床与护理记录实时查询、菜单连续追问和业务页面跳转。管理员可查全院 5 条当日护理记录，健康管家同一账号下只显示本人负责长者的 2 条；健康管家询问空床总数时不会获得管理员专用数据。修复护理项目的数值“执行次数”被误当时间字符串引起的页面白屏；护理管理四个页签、健康管家三个页签均已在浏览器中检查。关键业务断言覆盖：重复占床拒绝、入住与调床联动、购买与续费、护理扣量 / 超量拦截、级别服务关联、外出审批与回院、退住释放 / 保留床位、数据权限及退出失效。
+组员在 2026-12-13 记录了前端三种客服角色、护理页签、健康管家页签和动态业务查询的浏览器验收。本次改造以 Java 17 重跑单体 Maven 套件并补充缴费权限回归，43 项测试通过。微服务可用 [网关联调和界面验收清单](microservices/IMPLEMENTATION.md#网关联调)复核登录、权限与关键业务流程。
 
 推荐演示顺序：
 
@@ -175,6 +179,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1
 5. 管家提交外出申请，管理员审批；管家登记回院。
 6. 展示膳食日历、食品库、客户饮食偏好和用户管理。
 
-数据库文件位于 `backend/data`，备份前请先停止服务并复制整个 data 目录。日志位于 `runtime`。端口被占用时先检查是否已有本项目在运行，避免同时启动两个实例。
+微服务日志位于 `microservices/runtime`，单体日志位于运行时根目录的 `runtime`。端口被占用时，先检查项目是否已经运行。
 
 登录页、主页和工作台横幅使用生成图，保存在 `frontend/public/assets/`。

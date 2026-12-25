@@ -34,6 +34,13 @@ public class Database {
     /** 表结构白名单：表名 -> (字段名 -> 列类型)，建表时由 {@link SchemaInitializer} 注册。 */
     public final Map<String, LinkedHashMap<String, String>> schema = new LinkedHashMap<>();
     /** 是否启用演示账号，来自配置 {@code eldercare.auth.demo-enabled}。 */
+    @Value("${eldercare.database.initialize:true}")
+    private boolean initializeDatabase = true;
+
+    public boolean initializesDatabase() {
+        return initializeDatabase;
+    }
+
     @Value("${eldercare.auth.demo-enabled:true}")
     public boolean demoEnabled = true;
     /** 非演示模式首次启动的管理员账号，来自配置 {@code eldercare.bootstrap.admin-username}。 */

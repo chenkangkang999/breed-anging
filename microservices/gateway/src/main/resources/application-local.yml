@@ -1,0 +1,24 @@
+# 本机演示使用 Spring Cloud SimpleDiscoveryClient，网关仍沿用相同的路由。
+spring:
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+    discovery:
+      client:
+        simple:
+          instances:
+            customer-service:
+              - uri: http://127.0.0.1:8083
+            care-service:
+              - uri: http://127.0.0.1:8084
+            meal-service:
+              - uri: http://127.0.0.1:8085
+            approval-service:
+              - uri: http://127.0.0.1:8086
+            pay-service:
+              - uri: http://127.0.0.1:8087
+            platform-service:
+              - uri: http://127.0.0.1:8088
+            ai-service:
+              - uri: http://127.0.0.1:8089

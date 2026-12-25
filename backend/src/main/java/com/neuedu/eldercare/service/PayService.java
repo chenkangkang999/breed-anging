@@ -96,11 +96,10 @@ public class PayService {
     }
 
     /** 查询订单支付状态（前端轮询接口），到账后自动回写订单。 */
-    public Map<String, Object> status(String orderNo) {
-        checkConfigured();
-        Map<String, Object> order = orders.byOrderNo(orderNo);
-        if (order == null) throw new ApiException(404, "订单不存在");
+    public Map<String, Object> status(Map<String, Object> actor, String orderNo) {
+        Map<String, Object> order = ownedOrder(actor, orderNo);
         if (!"CREATED".equals(order.get("status"))) return order;
+        checkConfigured();
 
         AlipayTradeQueryRequest request = new AlipayTradeQueryRequest();
         request.setBizContent("{\"out_trade_no\":\"" + orderNo + "\"}");
@@ -116,7 +115,7 @@ public class PayService {
                                             response.getTradeNo(),
                                             LocalDateTime.now().toString()));
                 } else if ("TRADE_CLOSED".equals(tradeStatus)) {
-                    orders.updateStatus(orderNo, "CLOSED");
+                    orders.markClosed(orderNo);
                 }
             }
             // 支付宝侧还没有这笔交易（用户未支付）时，保持订单原状态返回
@@ -134,9 +133,7 @@ public class PayService {
 
     /** 关闭未支付的订单（同步通知支付宝关单，失败不阻塞本地关闭）。 */
     public void close(Map<String, Object> actor, String orderNo) {
-        AccountService.adminOnly(actor);
-        Map<String, Object> order = orders.byOrderNo(orderNo);
-        if (order == null) throw new ApiException(404, "订单不存在");
+        Map<String, Object> order = ownedOrder(actor, orderNo);
         if (!"CREATED".equals(order.get("status")))
             throw new ApiException(400, "仅待支付订单可以关闭");
         AlipayTradeCloseRequest request = new AlipayTradeCloseRequest();
@@ -146,11 +143,17 @@ public class PayService {
         } catch (AlipayApiException ignored) {
             // 沙箱关单偶发失败时允许本地直接关闭，避免用户无法取消订单
         }
-        db.mutate(
-                () -> {
-                    orders.updateStatus(orderNo, "CLOSED");
-                    return null;
-                });
+        if (orders.markClosed(orderNo) == 0)
+            throw new ApiException(409, "订单状态已变更，请刷新后重试");
+    }
+
+    /** 按当前管理员的订单范围读取订单。 */
+    private Map<String, Object> ownedOrder(Map<String, Object> actor, String orderNo) {
+        AccountService.adminOnly(actor);
+        Map<String, Object> order = orders.byOrderNo(orderNo);
+        if (order == null || number(order.get("userId")) != number(actor.get("id")))
+            throw new ApiException(404, "订单不存在");
+        return order;
     }
 
     /** 生成订单号：PY + 年月日时分秒 + 3 位随机数。 */

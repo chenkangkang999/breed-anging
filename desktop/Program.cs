@@ -21,7 +21,7 @@ namespace Eldercare.Desktop
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] startupArgs)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -36,7 +36,8 @@ namespace Eldercare.Desktop
                     Application.Idle -= open;
                     try
                     {
-                        await StartBackendAsync();
+                        if (Array.IndexOf(startupArgs, "--backend-ready") < 0)
+                            await StartBackendAsync();
                         await window.LoadLoginAsync();
                         context.MainForm = window;
                         window.Show();
@@ -88,7 +89,7 @@ namespace Eldercare.Desktop
                 if (process.ExitCode != 0)
                 {
                     string details = (output.Result + Environment.NewLine + errors.Result).Trim();
-                    throw new InvalidOperationException("本机服务启动失败。请查看项目目录中的 runtime\\server.log 和 runtime\\server-error.log。"
+                    throw new InvalidOperationException("本机服务启动失败。请查看项目目录中 microservices\\runtime 下的启动日志。"
                         + (details.Length == 0 ? "" : "\n\n" + details));
                 }
             }

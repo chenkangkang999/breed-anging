@@ -1,22 +1,26 @@
 # 微服务网关配置（Spring Cloud Gateway，Spring Cloud 2025 新配置键）
 server:
   port: 8080
+  address: 127.0.0.1
+  forward-headers-strategy: none
 
 spring:
   application:
     name: gateway # 网关自身也注册到 Nacos，可在控制台看到
+  web:
+    resources:
+      static-locations: file:../frontend/dist/
   cloud:
     nacos:
       discovery:
         # 注册中心地址（本机 Nacos standalone，控制台 http://127.0.0.1:8848/nacos）
         server-addr: 127.0.0.1:8848
-        fail-fast: false # 注册中心暂时不可用时也允许启动，Nacos 恢复后自动补注册
+        fail-fast: true
     gateway:
       server:
         webflux:
           routes:
-            # 路由1：客户域微服务 —— 客户/用户管理/床位历史/认证 转发到 customer-service
-            #（单体后端无独立用户/床位 Controller，用户管理由 AccountService 承载，归客户域服务）
+            # 客户、床位历史、登录和用户维护归客户服务。
             - id: customer-service-route
               uri: lb://customer-service
               predicates:
@@ -46,3 +50,7 @@ spring:
               uri: lb://platform-service
               predicates:
                 - Path=/api/state,/api/health,/api/audit
+            - id: ai-service-route
+              uri: lb://ai-service
+              predicates:
+                - Path=/api/ai/**

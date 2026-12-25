@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  东软颐养中心微服务改造（综合实训4）：父工程
+  东软颐养中心微服务改造（专业方向强化课程3）：父工程
   - 网关（gateway）：Spring Cloud Gateway 统一入口，按路径转发请求
-  - 用户微服务（user-service）：独立数据库，注册到 Nacos
-  - 床位管理微服务（bed-service）：独立数据库，注册到 Nacos
+  - 七个业务服务按领域接收请求，共享颐养中心数据与会话
   构建：在 microservices 目录执行 mvn package
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -25,10 +24,11 @@
     <packaging>pom</packaging>
 
     <name>eldercare-microservices</name>
-    <description>东软颐养中心微服务改造：网关 + 用户微服务 + 床位管理微服务（Nacos 注册中心）</description>
+    <description>东软颐养中心微服务改造：网关、业务服务与 Nacos 服务发现</description>
 
-    <!-- 三个模块：每个微服务是项目的一个模块，各自独立启动、独立数据库 -->
+    <!-- AI 服务使用原后端的普通 JAR 复用助手实现与知识库文档。 -->
     <modules>
+        <module>../backend</module>
         <module>gateway</module>
         <module>customer-service</module>
         <module>care-service</module>
@@ -36,15 +36,22 @@
         <module>approval-service</module>
         <module>pay-service</module>
         <module>platform-service</module>
+        <module>ai-service</module>
     </modules>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-cloud.version>2025.0.0</spring-cloud.version>
         <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
     </properties>
 
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+    </dependencies>
     <dependencyManagement>
         <dependencies>
             <!-- Spring Cloud 版本管理（网关、负载均衡） -->

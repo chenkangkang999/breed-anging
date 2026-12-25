@@ -60,6 +60,25 @@
     <finalName>eldercare</finalName>
     <plugins>
       <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>ai-library</id>
+            <phase>process-classes</phase>
+            <goals><goal>jar</goal></goals>
+            <configuration>
+              <classifier>ai-library</classifier>
+              <excludes>
+                <exclude>application.properties</exclude>
+                <exclude>application-mysql.properties</exclude>
+                <exclude>com/neuedu/eldercare/EldercareApplication.class</exclude>
+              </excludes>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>

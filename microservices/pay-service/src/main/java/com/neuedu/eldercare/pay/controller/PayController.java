@@ -30,25 +30,30 @@ public class PayController {
     /** 发起缴费：创建订单并返回支付宝收银台表单。 */
     @PostMapping("/orders")
     Object create(
-            @RequestHeader("Authorization") String auth, @RequestBody Map<String, Object> body) {
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody Map<String, Object> body) {
         return payments.create(accounts.current(auth), body);
     }
 
     /** 当前用户的缴费订单列表。 */
     @GetMapping("/orders")
-    Object list(@RequestHeader("Authorization") String auth) {
+    Object list(@RequestHeader(value = "Authorization", required = false) String auth) {
         return payments.list(accounts.current(auth));
     }
 
     /** 查询订单支付状态（前端轮询接口）。 */
     @GetMapping("/orders/{orderNo}")
-    Object status(@RequestHeader("Authorization") String auth, @PathVariable String orderNo) {
-        return payments.status(orderNo);
+    Object status(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String orderNo) {
+        return payments.status(accounts.current(auth), orderNo);
     }
 
     /** 关闭未支付的订单。 */
     @DeleteMapping("/orders/{orderNo}")
-    Object close(@RequestHeader("Authorization") String auth, @PathVariable String orderNo) {
+    Object close(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String orderNo) {
         payments.close(accounts.current(auth), orderNo);
         return map("message", "订单已关闭");
     }

@@ -43,9 +43,10 @@ public class PayOrderDao {
                 orderNo);
     }
 
-    /** 更新订单状态（用于关闭订单）。 */
-    public int updateStatus(String orderNo, String status) {
+    /** 只允许关闭待支付订单，保留已到账状态。 */
+    public int markClosed(String orderNo) {
         return db.jdbc.update(
-                "UPDATE ec_pay_orders SET status=? WHERE order_no=?", status, orderNo);
+                "UPDATE ec_pay_orders SET status='CLOSED' WHERE order_no=? AND status='CREATED'",
+                orderNo);
     }
 }
