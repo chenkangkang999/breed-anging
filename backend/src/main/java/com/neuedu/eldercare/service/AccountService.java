@@ -65,6 +65,7 @@ public class AccountService {
     /** 初始化会话表（幂等）：会话落在共享库，供各微服务进程校验同一令牌。 */
     @PostConstruct
     void initialize() {
+        if (!db.initializesDatabase()) return;
         db.jdbc.execute(
                 """
                 CREATE TABLE IF NOT EXISTS ec_sessions (

@@ -39,6 +39,7 @@ public class MutationAudit {
     /** 初始化审计事件表（幂等，已存在则不重复创建）。 */
     @PostConstruct
     void initialize() {
+        if (!db.initializesDatabase()) return;
         db.jdbc.execute(
                 """
                 CREATE TABLE IF NOT EXISTS ec_audit_events (

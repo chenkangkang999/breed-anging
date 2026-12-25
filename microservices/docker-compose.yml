@@ -1,122 +1,179 @@
-# ============================================================
-# 东软颐养中心微服务 —— Docker Compose 部署
-# 用法（在 microservices 目录执行）：
-#   1) 先打包：mvn package（生成各模块 target/*.jar）
-#   2) 启动：  docker compose up -d --build
-#   3) 停止：  docker compose down
-# 说明：
-#   - user-service / bed-service 用各自独立 H2 库（独立数据卷）
-#   - 其余业务服务共享一个 H2 库（shared-data 卷），用环境变量把数据源
-#     覆盖到容器内 /data/eldercare
-#   - 注意：H2 文件库多容器共享 + AUTO_SERVER 仅作演示，生产建议换 MySQL
-#     （单体已提供 application-mysql.properties 可参考）
-# ============================================================
+# Build the Maven modules and frontend/dist before running docker compose up --build.
+# The business services use one MySQL database so existing transactions stay atomic.
+x-discovery: &discovery
+  SERVER_ADDRESS: 0.0.0.0
+  SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: nacos:8848
+
+x-business-env: &business-env
+  <<: *discovery
+  SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/eldercare?characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&sslMode=REQUIRED
+  SPRING_DATASOURCE_USERNAME: eldercare
+  SPRING_DATASOURCE_PASSWORD: ${ELDERCARE_DB_PASSWORD:-eldercare-demo}
+  SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+  ELDERCARE_DEMO_ENABLED: ${ELDERCARE_DEMO_ENABLED:-true}
+
+x-health: &health
+  interval: 5s
+  timeout: 3s
+  retries: 24
+  start_period: 15s
+
+x-build: &build
+  dockerfile: ../../Dockerfile
+
+x-business: &business
+  depends_on:
+    customer-service:
+      condition: service_healthy
+  healthcheck:
+    <<: *health
+    test: ["CMD-SHELL", "curl -fsS --max-time 2 http://127.0.0.1:$${SERVER_PORT}/actuator/health"]
+
 services:
   nacos:
     image: nacos/nacos-server:v2.5.5
-    container_name: eldercare-nacos
     environment:
-      - MODE=standalone
-      - NACOS_AUTH_ENABLE=false
-    ports:
-      - "8848:8848"
-      - "9848:9848"
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8848/nacos/v1/console/health/readiness"]
 
-  # ---- 共享数据库的业务域服务（JDBC，共享 shared-data 卷） ----
-  customer-service:
-    build: ./customer-service
-    container_name: eldercare-customer-service
+  mysql:
+    image: mysql:8.0
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8083:8083"
+      MYSQL_DATABASE: eldercare
+      MYSQL_USER: eldercare
+      MYSQL_PASSWORD: ${ELDERCARE_DB_PASSWORD:-eldercare-demo}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes:
-      - shared-data:/data
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_PASSWORD}\" mysql --protocol=TCP -h 127.0.0.1 -u \"$${MYSQL_USER}\" \"$${MYSQL_DATABASE}\" -e 'SELECT 1'"]
+
+  customer-service:
+    <<: *business
+    build:
+      <<: *build
+      context: ./customer-service/target
     depends_on:
-      - nacos
+      mysql:
+        condition: service_healthy
+      nacos:
+        condition: service_healthy
+    environment:
+      <<: *business-env
+      SERVER_PORT: "8083"
+      ELDERCARE_ADMIN_USERNAME:
+      ELDERCARE_ADMIN_PASSWORD:
 
   care-service:
-    build: ./care-service
-    container_name: eldercare-care-service
+    <<: *business
+    build:
+      <<: *build
+      context: ./care-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8084:8084"
-    volumes:
-      - shared-data:/data
-    depends_on:
-      - nacos
+      <<: *business-env
+      SERVER_PORT: "8084"
 
   meal-service:
-    build: ./meal-service
-    container_name: eldercare-meal-service
+    <<: *business
+    build:
+      <<: *build
+      context: ./meal-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8085:8085"
-    volumes:
-      - shared-data:/data
-    depends_on:
-      - nacos
+      <<: *business-env
+      SERVER_PORT: "8085"
 
   approval-service:
-    build: ./approval-service
-    container_name: eldercare-approval-service
+    <<: *business
+    build:
+      <<: *build
+      context: ./approval-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8086:8086"
-    volumes:
-      - shared-data:/data
-    depends_on:
-      - nacos
+      <<: *business-env
+      SERVER_PORT: "8086"
 
   pay-service:
-    build: ./pay-service
-    container_name: eldercare-pay-service
+    <<: *business
+    build:
+      <<: *build
+      context: ./pay-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8087:8087"
-    volumes:
-      - shared-data:/data
-    depends_on:
-      - nacos
+      <<: *business-env
+      SERVER_PORT: "8087"
+      ALIPAY_APP_ID:
+      ALIPAY_PRIVATE_KEY:
+      ALIPAY_PUBLIC_KEY:
+      ALIPAY_GATEWAY:
+      ALIPAY_RETURN_URL:
 
   platform-service:
-    build: ./platform-service
-    container_name: eldercare-platform-service
+    <<: *business
+    build:
+      <<: *build
+      context: ./platform-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
-      - SPRING_DATASOURCE_URL=jdbc:h2:file:/data/eldercare;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
-    ports:
-      - "8088:8088"
-    volumes:
-      - shared-data:/data
-    depends_on:
-      - nacos
+      <<: *business-env
+      SERVER_PORT: "8088"
 
-  # ---- 网关 ----
-  gateway:
-    build: ./gateway
-    container_name: eldercare-gateway
+  ai-service:
+    <<: *business
+    build:
+      <<: *build
+      context: ./ai-service/target
     environment:
-      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      <<: *business-env
+      SERVER_PORT: "8089"
+      DEEPSEEK_API_KEY:
+      DEEPSEEK_BASE_URL:
+      DEEPSEEK_MODEL:
+      ELDERCARE_AI_MEMORY_ENABLED:
+      ELDERCARE_AI_MEMORY_REDIS_HOST:
+      ELDERCARE_AI_MEMORY_REDIS_PORT:
+      ELDERCARE_AI_MEMORY_QDRANT_URL:
+      ELDERCARE_AI_MEMORY_EMBED_URL:
+      ELDERCARE_AI_KNOWLEDGE_ENABLED:
+      ELDERCARE_AI_KNOWLEDGE_QDRANT_URL:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  gateway:
+    build:
+      <<: *build
+      context: ./gateway/target
+    environment:
+      <<: *discovery
+      SERVER_PORT: "8080"
+      SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/frontend/
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${ELDERCARE_GATEWAY_PORT:-8080}:8080"
+    volumes:
+      - type: bind
+        source: ../frontend/dist
+        target: /frontend
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
-      - nacos
-      - customer-service
-      - care-service
-      - meal-service
-      - approval-service
-      - pay-service
-      - platform-service
+      customer-service:
+        condition: service_healthy
+      care-service:
+        condition: service_healthy
+      meal-service:
+        condition: service_healthy
+      approval-service:
+        condition: service_healthy
+      pay-service:
+        condition: service_healthy
+      platform-service:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8080/api/health"]
 
 volumes:
-  shared-data:
+  mysql-data:

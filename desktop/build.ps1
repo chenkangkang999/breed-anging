@@ -1,4 +1,4 @@
-# 桌面客户端构建脚本：下载 WebView2 依赖程序集，再用 csc 编译生成 Eldercare.Desktop.exe。
+﻿# 桌面客户端构建脚本：下载 WebView2 依赖程序集，再用 csc 编译生成 Eldercare.Desktop.exe。
 $ErrorActionPreference = 'Stop'
 $webViewVersion = '1.0.3537.50'
 $packageUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webViewVersion/microsoft.web.webview2.$webViewVersion.nupkg"
@@ -37,9 +37,13 @@ try {
     $coreAssembly = Join-Path $binPath 'Microsoft.Web.WebView2.Core.dll'
     $formsAssembly = Join-Path $binPath 'Microsoft.Web.WebView2.WinForms.dll'
     # 使用 .NET Framework 自带的 csc 编译器编译桌面程序
-    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$clientExe" "/win32icon:$clientIcon" "/win32manifest:$manifest" `
-        /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
-        "/reference:$coreAssembly" "/reference:$formsAssembly" $sourceFile
+    $compileArguments = @(
+        '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001'
+        "/out:$clientExe", "/win32icon:$clientIcon", "/win32manifest:$manifest"
+        '/reference:System.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll'
+        "/reference:$coreAssembly", "/reference:$formsAssembly", $sourceFile
+    )
+    & $compiler @compileArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Desktop compilation failed (csc exit code $LASTEXITCODE)."
     }

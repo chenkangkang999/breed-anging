@@ -26,6 +26,8 @@ public class SchemaInitializer {
     @PostConstruct
     public void initialize() {
         defineTables();
+        // 每个进程仍需注册字段白名单，只有负责初始化的进程执行数据库迁移。
+        if (!db.initializesDatabase()) return;
         migrateIntegrity();
         if (db.jdbc.queryForObject("SELECT COUNT(*) FROM ec_users", Long.class) == 0)
             db.mutate(
@@ -79,6 +81,7 @@ public class SchemaInitializer {
                 "orderNo subject status tradeNo createdAt paidAt",
                 "userId",
                 "amount");
+        if (!db.initializesDatabase()) return;
         uniqueIndex("ec_username_idx", "users", "username");
         uniqueIndex("ec_service_idx", "services", "customer_id,item_id");
         uniqueIndex("ec_level_item_idx", "level_items", "level_id,item_id");
@@ -94,6 +97,7 @@ public class SchemaInitializer {
         for (String f : integerFields.split(" ")) if (!f.isBlank()) fields.put(f, "BIGINT");
         for (String f : decimalFields.split(" ")) if (!f.isBlank()) fields.put(f, "DECIMAL(12,2)");
         db.schema.put(name, fields);
+        if (!db.initializesDatabase()) return;
         StringBuilder ddl =
                 new StringBuilder("CREATE TABLE IF NOT EXISTS ec_")
                         .append(name)

@@ -1,10 +1,13 @@
-# 系统启动脚本：负责拉起后端 Spring Boot 服务，并打开浏览器 / 桌面客户端。
-# 用法：.\start.ps1 [-Client Browser|Desktop|None] [-Lan] [-LanAddress <IPv4>]
+﻿# 系统启动脚本：负责拉起后端 Spring Boot 服务，并打开浏览器 / 桌面客户端。
+# 用法：.\start.ps1 [-Client Browser|Desktop|None] [-Legacy] [-Nacos] [-Lan]
 param(
     [ValidateSet('Browser', 'Desktop', 'None')]
     [string]$Client = 'Browser',
     [switch]$Lan,
-    [string]$LanAddress
+    [string]$LanAddress,
+    [switch]$Legacy,
+    [switch]$Nacos,
+    [string]$NacosAddress = '127.0.0.1:8848'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +16,41 @@ $taskJar = Join-Path $taskBackend 'target\eldercare.jar'
 $taskRuntime = Join-Path $PSScriptRoot 'runtime'
 $taskDesktop = Join-Path $PSScriptRoot 'desktop\bin\Eldercare.Desktop.exe'
 $taskUrl = 'http://127.0.0.1:8080'
+
+if (!$Legacy) {
+    try {
+        if ($Client -eq 'Desktop' -and !(Test-Path -LiteralPath $taskDesktop -PathType Leaf)) {
+            throw 'Build the desktop client with desktop/build.ps1 first.'
+        }
+        $taskFrontend = Join-Path $PSScriptRoot 'frontend/dist/index.html'
+        if (!(Test-Path -LiteralPath $taskFrontend -PathType Leaf)) {
+            throw 'Missing frontend/dist/index.html. Run rebuild.bat first.'
+        }
+
+        $taskStart = Join-Path $PSScriptRoot 'microservices/start-all.ps1'
+        $taskOptions = @{ Local = !$Nacos; NacosAddress = $NacosAddress }
+        if ($Lan) {
+            . (Join-Path $PSScriptRoot 'lan-network.ps1')
+            $taskNetwork = Get-EldercarePrivateNetwork $LanAddress
+            $taskJava = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin/java.exe' }
+                        else { (Get-Command java.exe -ErrorAction Stop).Source }
+            Enable-EldercareLanFirewall $taskNetwork $taskJava
+            $taskOptions.GatewayAddress = '0.0.0.0'
+        }
+        & $taskStart @taskOptions
+        if ($Lan) { Write-Host "Team browser address: http://$($taskNetwork.IPAddress):8080" -ForegroundColor Cyan }
+        switch ($Client) {
+            'Browser' { Start-Process $taskUrl }
+            'Desktop' {
+                Start-Process -FilePath $taskDesktop -ArgumentList '--backend-ready' -WorkingDirectory (Split-Path $taskDesktop)
+            }
+        }
+    } catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        exit 1
+    }
+    return
+}
 
 # 通过健康检查接口探测后端是否已就绪
 function Test-EldercareHealth([string]$Url) {
@@ -102,7 +140,7 @@ try {
     # 按客户端类型打开浏览器或桌面窗口
     switch ($Client) {
         'Browser' { Start-Process $taskUrl }
-        'Desktop' { Start-Process -FilePath $taskDesktop -WorkingDirectory (Split-Path $taskDesktop) }
+        'Desktop' { Start-Process -FilePath $taskDesktop -ArgumentList '--backend-ready' -WorkingDirectory (Split-Path $taskDesktop) }
     }
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

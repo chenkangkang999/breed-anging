@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * 微服务网关（综合实训4）
+ * 颐养中心微服务网关。
  *
  * <p>基于 Spring Cloud Gateway：所有请求先打到网关（8080 端口），
  * 网关根据 URL 路径把请求路由转发到 Nacos 注册中心里的对应微服务，

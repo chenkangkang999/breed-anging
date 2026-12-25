@@ -37,7 +37,10 @@ public class AuthController {
     /** 登录：在限流保护下调用登录服务。 */
     @PostMapping("/auth/login")
     Object login(@RequestBody Map<String, Object> body, HttpServletRequest request) {
-        return loginRateLimiter.authenticate(request.getRemoteAddr(), () -> accounts.login(body));
+        // 业务端口为内部端口，网关用连接地址覆盖此请求头。
+        String gatewayClient = request.getHeader("X-Eldercare-Client");
+        String address = gatewayClient == null ? request.getRemoteAddr() : gatewayClient;
+        return loginRateLimiter.authenticate(address, () -> accounts.login(body));
     }
 
     /** 返回演示账号配置（禁用缓存）。 */

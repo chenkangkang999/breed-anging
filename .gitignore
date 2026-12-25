@@ -17,4 +17,4 @@ docker/qdrant-storage/
 # 微服务改造：各模块编译产物与独立数据库文件（不入库）
 microservices/*/target/
 microservices/*/data/
-
+microservices/shared-data/
